@@ -288,7 +288,18 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--datasets", nargs="+", default=DATASETS)
     parser.add_argument("--heads", nargs="+", default=MAIN_HEADS)
-    parser.add_argument("--seeds", type=int, default=12)
+    parser.add_argument(
+        "--seeds",
+        type=int,
+        default=12,
+        help="seeds at each dataset's first (official) origin",
+    )
+    parser.add_argument(
+        "--extra-origin-seeds",
+        type=int,
+        default=6,
+        help="seeds at every further rolling origin",
+    )
     parser.add_argument("--origins", choices=["all", "first"], default="all")
     parser.add_argument("--workers", type=int, default=11)
     parser.add_argument("--jsonl", default="results/paper/runs.jsonl")
@@ -320,7 +331,7 @@ def main(argv: list[str] | None = None) -> int:
         (d, h, s, o)
         for d in args.datasets
         for o in (ORIGINS[d] if args.origins == "all" else ORIGINS[d][:1])
-        for s in range(args.seeds)
+        for s in range(args.seeds if o == ORIGINS[d][0] else args.extra_origin_seeds)
         for h in args.heads
         if (d, h, s, o) not in done
     ]
