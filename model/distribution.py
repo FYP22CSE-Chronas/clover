@@ -6,6 +6,7 @@ import torch
 from torch import Tensor
 
 from contracts import (
+    CopulaDSFParams,
     CopulaFlowParams,
     CopulaSplineParams,
     DDSFParams,
@@ -13,6 +14,7 @@ from contracts import (
     FlowParams,
     ForecastSamples,
     GMMParams,
+    IdioSplineParams,
     SkewTParams,
 )
 
@@ -369,6 +371,65 @@ def sample_copula_spline_factor_model(
     return mu.unsqueeze(-1) + sigma.unsqueeze(-1) * t
 
 
+def _copula_draw(
+    loadings: Tensor, lead: tuple, n_bottom: int, num_samples: int, kw: dict
+) -> Tensor:
+    """The standardized correlated Gaussian `(z + F @ eps) / sqrt(1 + |F|^2)`.
+
+    Every series has unit variance, and the correlation between series is the
+    factor model's; any strictly increasing elementwise map of it is a Gaussian
+    copula with that correlation.
+    """
+    z = torch.randn(*lead, n_bottom, num_samples, **kw)
+    eps = torch.randn(*lead, loadings.shape[-1], num_samples, **kw)
+    g = z + torch.einsum("...bk,...kn->...bn", loadings, eps)
+    return g / (1.0 + (loadings**2).sum(-1)).sqrt().unsqueeze(-1)
+
+
+def sample_copula_dsf_factor_model(
+    params: CopulaDSFParams,
+    num_samples: int,
+    generator: torch.Generator | None = None,
+) -> Tensor:
+    """Draw `mu + sigma * dsf(g)`, `g` the standardized whole correlated draw.
+
+    The deep sigmoidal flow of `sample_flow_factor_model` in the copula placement of
+    `sample_copula_spline_factor_model`: no Gaussian term is added after the warp, so
+    the realised marginal is exactly the flow's push-forward of N(0, 1), and rank
+    correlation between series is the factor model's, exactly.
+    """
+    mu, sigma, loadings = params.mu, params.sigma, params.F
+    lead, n_bottom = mu.shape[:-1], mu.shape[-1]
+    kw = {"device": mu.device, "dtype": mu.dtype, "generator": generator}
+    g = _copula_draw(loadings, lead, n_bottom, num_samples, kw)
+    t = _dsf_transform(g, params.flow_w, params.flow_a, params.flow_b)
+    return mu.unsqueeze(-1) + sigma.unsqueeze(-1) * t
+
+
+def sample_idio_spline_factor_model(
+    params: IdioSplineParams,
+    num_samples: int,
+    generator: torch.Generator | None = None,
+    tail_bound: float = 4.0,
+) -> Tensor:
+    """Draw `mu + sigma * spline(z) + F @ eps`: the spline in the flow's placement.
+
+    The rational-quadratic spline of `sample_copula_spline_factor_model` applied to
+    the idiosyncratic innovation alone, with the Gaussian factor term added after it,
+    as `sample_flow_factor_model` does with its flow.
+    """
+    mu, sigma, loadings = params.mu, params.sigma, params.F
+    lead, n_bottom = mu.shape[:-1], mu.shape[-1]
+    kw = {"device": mu.device, "dtype": mu.dtype, "generator": generator}
+    z = torch.randn(*lead, n_bottom, num_samples, **kw)
+    t = _rational_quadratic_spline(
+        z, params.spline_w, params.spline_h, params.spline_d, tail_bound
+    )
+    eps = torch.randn(*lead, loadings.shape[-1], num_samples, **kw)
+    factor_term = torch.einsum("...bk,...kn->...bn", loadings, eps)
+    return mu.unsqueeze(-1) + sigma.unsqueeze(-1) * t + factor_term
+
+
 def sample_copula_flow_factor_model(
     params: CopulaFlowParams,
     num_samples: int,
@@ -517,7 +578,13 @@ def sample_coherent(
     draws Gaussian-mixture samples. `stratified` (Latin hypercube noise, see
     `standard_normal`) is supported for `FactorParams` and `FlowParams` only.
     """
-    if isinstance(params, SkewTParams):
+    # Subclasses first: CopulaDSFParams is a FlowParams, IdioSplineParams a
+    # CopulaSplineParams, and each needs its own sampler.
+    if isinstance(params, CopulaDSFParams):
+        sampler = sample_copula_dsf_factor_model
+    elif isinstance(params, IdioSplineParams):
+        sampler = sample_idio_spline_factor_model
+    elif isinstance(params, SkewTParams):
         sampler = sample_skew_t_factor_model
     elif isinstance(params, DDSFParams):
         sampler = sample_ddsf_factor_model

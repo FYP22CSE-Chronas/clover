@@ -205,10 +205,15 @@ class DataConfig:
     split: SplitConfig = field(default_factory=SplitConfig)
     end_date: str | None = None
     levels: dict[str, tuple[int, int]] = field(default_factory=dict)
+    # Rolling-origin evaluation: drop this many final rows before splitting, so the
+    # train/val/test layout -- and the forecast origin -- move back together.
+    origin_offset: int = 0
 
     def __post_init__(self) -> None:
         if self.h < 1 or self.input_size < 1:
             raise ValueError("h and input_size must be >= 1")
+        if self.origin_offset < 0:
+            raise ValueError("origin_offset must be >= 0")
         object.__setattr__(
             self, "levels", {k: tuple(v) for k, v in dict(self.levels).items()}
         )

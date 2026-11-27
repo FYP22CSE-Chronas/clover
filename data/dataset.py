@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 import pandas as pd
@@ -29,6 +29,17 @@ class HierarchicalDataset:
     @property
     def n_steps(self) -> int:
         return self.values.shape[0]
+
+    def head(self, n_steps: int) -> HierarchicalDataset:
+        """The first `n_steps` rows: the data as it stood at an earlier date."""
+        if not 0 < n_steps <= self.n_steps:
+            raise ValueError(f"n_steps must be in [1, {self.n_steps}], got {n_steps}")
+        return replace(
+            self,
+            values=self.values[:n_steps],
+            bottom=self.bottom[:n_steps],
+            dates=self.dates[:n_steps],
+        )
 
 
 @dataclass(frozen=True)

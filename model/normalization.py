@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Protocol
 
 import torch
@@ -141,12 +142,12 @@ def denormalize_params(
             F=params.F * stats.scale.unsqueeze(-1),
         )
     if isinstance(params, FlowParams):
-        return FlowParams(
+        # `replace` keeps subclasses such as CopulaDSFParams, whose type picks the
+        # sampler; the flow parameters are scale-free and pass through.
+        return replace(
+            params,
             mu=params.mu * stats.scale + stats.loc,
             sigma=params.sigma * stats.scale,
-            flow_w=params.flow_w,
-            flow_a=params.flow_a,
-            flow_b=params.flow_b,
             F=params.F * stats.scale.unsqueeze(-1),
         )
     if isinstance(params, CopulaFlowParams):
@@ -162,12 +163,11 @@ def denormalize_params(
             F=params.F * stats.scale.unsqueeze(-1),
         )
     if isinstance(params, CopulaSplineParams):
-        return CopulaSplineParams(
+        # `replace` keeps IdioSplineParams, whose type picks the sampler.
+        return replace(
+            params,
             mu=params.mu * stats.scale + stats.loc,
             sigma=params.sigma * stats.scale,
-            spline_w=params.spline_w,
-            spline_h=params.spline_h,
-            spline_d=params.spline_d,
             F=params.F * stats.scale.unsqueeze(-1),
         )
     if isinstance(params, GMMParams):

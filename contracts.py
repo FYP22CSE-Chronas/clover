@@ -106,6 +106,28 @@ class CopulaSplineParams:
 
 
 @dataclass(frozen=True)
+class CopulaDSFParams(FlowParams):
+    """`FlowParams` read with the copula placement instead of the idiosyncratic one.
+
+    Same fields, same deep sigmoidal flow; the flow warps the standardized *whole*
+    correlated draw `(z + F @ eps) / sqrt(1 + |F|^2)` (see
+    `sample_copula_dsf_factor_model`), as `CopulaSplineParams` does with its spline.
+    With `IdioSplineParams` it completes a 2x2 design that separates the transform
+    family (DSF vs spline) from where it is applied.
+    """
+
+
+@dataclass(frozen=True)
+class IdioSplineParams(CopulaSplineParams):
+    """`CopulaSplineParams` read with the idiosyncratic placement.
+
+    Same fields, same rational-quadratic spline; the spline warps only the
+    idiosyncratic innovation `z`, and the Gaussian factor term is added afterwards
+    (see `sample_idio_spline_factor_model`), as `FlowParams` does with its flow.
+    """
+
+
+@dataclass(frozen=True)
 class CopulaFlowParams:
     """Gaussian-copula factor-model parameters with a two-layer learned marginal.
 

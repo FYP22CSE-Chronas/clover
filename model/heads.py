@@ -1,17 +1,21 @@
 from __future__ import annotations
 
+from dataclasses import fields
+
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from torch import Tensor
 
 from contracts import (
+    CopulaDSFParams,
     CopulaFlowParams,
     CopulaSplineParams,
     DDSFParams,
     FactorParams,
     FlowParams,
     GMMParams,
+    IdioSplineParams,
     SkewTParams,
 )
 from model.blocks import MLPBlock
@@ -391,6 +395,36 @@ class CopulaSplineHead(nn.Module):
         if self.sigma_activation == "softplus":
             return F.softplus(sigma_raw) + self.sigma_eps
         return torch.exp(sigma_raw.clamp(max=20.0)) + self.sigma_eps
+
+
+def _retype(cls: type, params: object) -> object:
+    """Rebuild a params dataclass as a subclass with identical fields."""
+    return cls(**{f.name: getattr(params, f.name) for f in fields(params)})
+
+
+@HEADS.register("copula_dsf")
+class CopulaDSFHead(NormalizingFlowHead):
+    """`NormalizingFlowHead` with its flow in the copula placement.
+
+    Identical outputs and parameter count; only the returned type differs, which
+    makes the sampler warp the standardized whole correlated draw instead of the
+    idiosyncratic term (see `sample_copula_dsf_factor_model`).
+    """
+
+    def forward(self, z: Tensor) -> CopulaDSFParams:
+        return _retype(CopulaDSFParams, super().forward(z))
+
+
+@HEADS.register("idio_spline")
+class IdioSplineHead(CopulaSplineHead):
+    """`CopulaSplineHead` with its spline in the idiosyncratic placement.
+
+    Identical outputs and parameter count; the sampler warps `z` alone and adds the
+    Gaussian factor term afterwards (see `sample_idio_spline_factor_model`).
+    """
+
+    def forward(self, z: Tensor) -> IdioSplineParams:
+        return _retype(IdioSplineParams, super().forward(z))
 
 
 @HEADS.register("copula_flow")

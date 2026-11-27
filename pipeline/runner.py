@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 
 import numpy as np
 import torch
@@ -23,14 +24,32 @@ from training.trainer import Trainer, seed_everything
 def prepare(
     config: RunConfig,
 ) -> tuple[HierarchicalDataset, ExogenousFeatures, WindowSplit]:
-    """Load the dataset, build its features and split it into windows."""
+    """Load the dataset, build its features and split it into windows.
+
+    `data.origin_offset` > 0 first drops that many final rows, so every split -- and
+    the test origin -- moves back together (rolling-origin evaluation). A `block`
+    split fixes its row counts, so its validation block absorbs the dropped rows;
+    training data and the test size stay as configured.
+    """
     check_anchor_lags(config.future_features, config.data.h)
     dataset = load(config.name, config.data)
+    split_config = config.data.split
+    offset = config.data.origin_offset
+    if offset:
+        dataset = dataset.head(dataset.n_steps - offset)
+        if split_config.strategy == "block":
+            assert split_config.val is not None
+            if split_config.val <= offset:
+                raise ValueError(
+                    f"origin_offset {offset} leaves no validation rows in a block "
+                    f"split with val={split_config.val}"
+                )
+            split_config = replace(split_config, val=split_config.val - offset)
     features = build_features(
         dataset, static=config.static_features, future=config.future_features
     )
     split = build_split(
-        dataset.bottom, config.data.input_size, config.data.h, config.data.split
+        dataset.bottom, config.data.input_size, config.data.h, split_config
     )
     return dataset, features, split
 
