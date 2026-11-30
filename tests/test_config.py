@@ -23,6 +23,7 @@ def test_every_shipped_dataset_has_a_config() -> None:
         "m5",
         "police",
         "prison",
+        "synthetic_coint",
         "tourism_large",
         "tourism_small",
         "traffic",
@@ -92,6 +93,8 @@ def test_config_root_points_at_the_repo() -> None:
         ({"kernel_size": 0}, "kernel_size"),
         ({"n_factors": 0}, "n_factors"),
         ({"cross_series_hidden": -1}, "cross_series_hidden"),
+        ({"n_flow_components": 0}, "n_flow_components"),
+        ({"flow_a_floor": -1.0}, "flow_a_floor"),
     ],
 )
 def test_model_config_validation(kwargs: dict, match: str) -> None:
@@ -104,6 +107,14 @@ def test_train_config_validation() -> None:
         TrainConfig(loss_weighting="per_series", objective="energy")
     with pytest.raises(ValueError, match="Monte Carlo"):
         TrainConfig(train_mc_samples=1)
+    with pytest.raises(ValueError):
+        TrainConfig(snapshot_count=-1)
+    with pytest.raises(ValueError):
+        TrainConfig(max_steps=3, snapshot_count=4)
+    with pytest.raises(ValueError):
+        TrainConfig(snapshot_lr_floor=1.0)
+    with pytest.raises(ValueError, match="snapshot_select"):
+        TrainConfig(snapshot_select="best")
 
 
 def test_eval_config_validation() -> None:

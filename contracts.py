@@ -15,6 +15,9 @@ class WindowBatch:
     futr_exog: Tensor | None = None  # [B, F, L+H, Nb]
     hist_exog: Tensor | None = None  # [B, X, L, Nb]
     stat_exog: Tensor | None = None  # [Nb, S] or [B, Nb, S]
+    # The (loc, scale) that produced insample_y. Lets a structural constraint stated
+    # in raw units (a cointegrating vector) be applied inside the model exactly.
+    scale: ScaleStats | None = None
 
 
 @dataclass(frozen=True)
@@ -39,6 +42,70 @@ class SkewTParams:
     sigma: Tensor  # [B, H, Nb]
     nu: Tensor  # [B, H, Nb]
     lam: Tensor  # [B, H, Nb]
+    F: Tensor  # [B, H, Nb, K]
+
+
+@dataclass(frozen=True)
+class FlowParams:
+    """Conditional-normalizing-flow factor-model parameters at the bottom level.
+
+    Same mu/sigma/F factor structure as `FactorParams`; `flow_w`/`flow_a`/`flow_b` are
+    the already-activated weight/slope/shift of a K_flow-unit deep sigmoidal flow (see
+    `sample_flow_factor_model`) that warps a standard-normal draw into the innovation's
+    learned shape, in place of a fixed parametric family like `SkewTParams`'s.
+    """
+
+    mu: Tensor  # [B, H, Nb]
+    sigma: Tensor  # [B, H, Nb]
+    flow_w: Tensor  # [B, H, Nb, K_flow], positive, sums to 1 along K_flow
+    flow_a: Tensor  # [B, H, Nb, K_flow], positive
+    flow_b: Tensor  # [B, H, Nb, K_flow]
+    F: Tensor  # [B, H, Nb, K]
+
+
+@dataclass(frozen=True)
+class CopulaSplineParams:
+    """Gaussian-copula factor-model parameters with a learned per-series spline marginal.
+
+    The correlation structure comes from the same low-rank Gaussian factor model as
+    `FactorParams` (mu, sigma, F); `spline_w`/`spline_h`/`spline_d` are a monotonic
+    rational-quadratic spline (see `sample_copula_spline_factor_model`) applied to the
+    *entire* correlated Gaussian draw -- idiosyncratic noise and shared factor term
+    together -- rather than to the idiosyncratic part alone the way `FlowParams` does,
+    so the marginal's shape is learned without disturbing the copula's rank
+    correlation.
+    """
+
+    mu: Tensor  # [B, H, Nb]
+    sigma: Tensor  # [B, H, Nb]
+    spline_w: Tensor  # [B, H, Nb, n_bins], positive, sums to 1 along n_bins
+    spline_h: Tensor  # [B, H, Nb, n_bins], positive, sums to 1 along n_bins
+    spline_d: Tensor  # [B, H, Nb, n_bins-1], positive interior knot derivatives
+    F: Tensor  # [B, H, Nb, K]
+
+
+@dataclass(frozen=True)
+class CopulaFlowParams:
+    """Gaussian-copula factor-model parameters with a two-layer learned marginal.
+
+    Combines `CopulaSplineParams`'s correlation-preserving construction -- the
+    *whole* correlated draw `g = z + F @ eps`, standardized, is what gets warped,
+    never just the idiosyncratic part -- with a marginal built from two composed
+    monotonic layers instead of one: a rational-quadratic spline
+    (`spline_w`/`spline_h`/`spline_d`, as in `CopulaSplineParams`) followed by a
+    deep sigmoidal flow (`flow_w`/`flow_a`/`flow_b`, as in `FlowParams`). See
+    `sample_copula_flow_factor_model` for why composing them is safe and why the
+    copula's rank correlation survives both layers.
+    """
+
+    mu: Tensor  # [B, H, Nb]
+    sigma: Tensor  # [B, H, Nb]
+    spline_w: Tensor  # [B, H, Nb, n_bins], positive, sums to 1 along n_bins
+    spline_h: Tensor  # [B, H, Nb, n_bins], positive, sums to 1 along n_bins
+    spline_d: Tensor  # [B, H, Nb, n_bins-1], positive interior knot derivatives
+    flow_w: Tensor  # [B, H, Nb, K_flow], positive, sums to 1 along K_flow
+    flow_a: Tensor  # [B, H, Nb, K_flow], positive
+    flow_b: Tensor  # [B, H, Nb, K_flow]
     F: Tensor  # [B, H, Nb, K]
 
 
@@ -87,6 +154,7 @@ class Batcher(Protocol):
     """Supplies training batches to the trainer; implemented by the pipeline layer."""
 
     n_windows: int
+    window_times: Sequence[int]  # forecast origin t of each window
 
     def batch(self, indices: Sequence[int]) -> TrainingBatch: ...
 
@@ -116,6 +184,16 @@ class Decoder(Protocol):
 
 
 class Head(Protocol):
-    """[B, Nb, H, D'] -> FactorParams, SkewTParams or GMMParams."""
+    """[B, Nb, H, D'] -> FactorParams, SkewTParams, FlowParams, CopulaSplineParams,
+    CopulaFlowParams or GMMParams."""
 
-    def __call__(self, z: Tensor) -> FactorParams | SkewTParams | GMMParams: ...
+    def __call__(
+        self, z: Tensor
+    ) -> (
+        FactorParams
+        | SkewTParams
+        | FlowParams
+        | CopulaSplineParams
+        | CopulaFlowParams
+        | GMMParams
+    ): ...
