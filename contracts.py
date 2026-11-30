@@ -17,7 +17,6 @@ class WindowBatch:
     stat_exog: Tensor | None = None  # [Nb, S] or [B, Nb, S]
     scale: ScaleStats | None = None  # [B, 1, Nb] loc/scale for raw-level recovery
 
-
 @dataclass(frozen=True)
 class FactorParams:
     """Gaussian factor-model parameters at the bottom level."""
