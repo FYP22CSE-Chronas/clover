@@ -1,0 +1,10 @@
+{
+  "traffic": {
+    "input_size": 14,
+    "learning_rate": 0.001,
+    "reconciler": "MinTraceWLS",
+    "val_scrps": 0.04677911698002659,
+    "dsf_floor": 0.1,
+    "dsf_val_scrps": 0.04739352310564244
+  }
+}

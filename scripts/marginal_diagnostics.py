@@ -78,6 +78,47 @@ def standardized_residuals(column: np.ndarray, period: int) -> np.ndarray:
     return diff / sd
 
 
+# L-kurtosis of the normal distribution, 30 arctan(sqrt 2) / pi - 9 (Hosking 1990).
+NORMAL_L_KURTOSIS = 30.0 * np.arctan(np.sqrt(2.0)) / np.pi - 9.0
+
+
+def l_moment_ratios(x: np.ndarray) -> tuple[float, float]:
+    """Sample L-skewness tau_3 and L-kurtosis tau_4 (Hosking 1990).
+
+    Unbiased probability-weighted-moment estimators. Unlike moment skewness and
+    kurtosis they are bounded and barely moved by a few extreme residuals, so a
+    heavy tail shows up without being dominated by its largest point. The normal
+    has tau_3 = 0 and tau_4 = 0.1226.
+    """
+    n = x.size
+    if n < 4:
+        return np.nan, np.nan
+    xs = np.sort(x)
+    i = np.arange(1, n + 1, dtype=np.float64)
+    b0 = xs.mean()
+    b1 = ((i - 1) / (n - 1) * xs).mean()
+    b2 = ((i - 1) * (i - 2) / ((n - 1) * (n - 2)) * xs).mean()
+    b3 = ((i - 1) * (i - 2) * (i - 3) / ((n - 1) * (n - 2) * (n - 3)) * xs).mean()
+    l2 = 2 * b1 - b0
+    l3 = 6 * b2 - 6 * b1 + b0
+    l4 = 20 * b3 - 30 * b2 + 12 * b1 - b0
+    if l2 <= 0:
+        return np.nan, np.nan
+    return float(l3 / l2), float(l4 / l2)
+
+
+def bootstrap_median_ci(
+    values: np.ndarray, n_boot: int = 2000, seed: int = 0
+) -> tuple[float, float]:
+    """95% percentile-bootstrap interval for the median, resampling series."""
+    values = values[np.isfinite(values)]
+    if values.size < 2:
+        return np.nan, np.nan
+    rng = np.random.default_rng(seed)
+    meds = np.median(rng.choice(values, size=(n_boot, values.size)), axis=1)
+    return float(np.quantile(meds, 0.025)), float(np.quantile(meds, 0.975))
+
+
 def benjamini_hochberg(pvalues: np.ndarray, alpha: float) -> np.ndarray:
     """Boolean rejections at FDR `alpha`; controls the false-discovery rate."""
     n = pvalues.size
@@ -118,10 +159,16 @@ def per_series_rows(dataset: str) -> list[dict]:
             "zero_share": float((column == 0).mean()),
             "skew": float(stats.skew(resid)) if resid.size else np.nan,
             "excess_kurtosis": float(stats.kurtosis(resid)) if resid.size else np.nan,
+            "l_skew": np.nan,
+            "l_kurtosis": np.nan,
             "dagostino_p": np.nan,
+            "jarque_bera_p": np.nan,
         }
+        if resid.size:
+            row["l_skew"], row["l_kurtosis"] = l_moment_ratios(resid)
         if resid.size >= MIN_RESID:
             row["dagostino_p"] = float(stats.normaltest(resid).pvalue)
+            row["jarque_bera_p"] = float(stats.jarque_bera(resid).pvalue)
         rows.append(row)
     return rows
 
@@ -132,6 +179,9 @@ def summarize(frame: pd.DataFrame, alpha: float) -> pd.DataFrame:
     for (dataset, block), group in frame.groupby(["dataset", "block"], sort=False):
         tested = group.dropna(subset=["dagostino_p"])
         rejected = benjamini_hochberg(tested["dagostino_p"].to_numpy(), alpha)
+        jb_rejected = benjamini_hochberg(tested["jarque_bera_p"].to_numpy(), alpha)
+        kurt_lo, kurt_hi = bootstrap_median_ci(group["excess_kurtosis"].to_numpy())
+        tau4_lo, tau4_hi = bootstrap_median_ci(group["l_kurtosis"].to_numpy())
         out.append(
             {
                 "dataset": dataset,
@@ -143,6 +193,17 @@ def summarize(frame: pd.DataFrame, alpha: float) -> pd.DataFrame:
                 "share_skew_pos": float((group["skew"] > 0).mean()),
                 "median_excess_kurtosis": group["excess_kurtosis"].median(),
                 "reject_rate": float(rejected.mean()) if len(tested) else np.nan,
+                "jb_reject_rate": float(jb_rejected.mean()) if len(tested) else np.nan,
+                "kurtosis_ci_lo": kurt_lo,
+                "kurtosis_ci_hi": kurt_hi,
+                "median_l_skew": group["l_skew"].median(),
+                "share_l_skew_pos": float((group["l_skew"] > 0).mean()),
+                "median_l_kurtosis": group["l_kurtosis"].median(),
+                "l_kurtosis_ci_lo": tau4_lo,
+                "l_kurtosis_ci_hi": tau4_hi,
+                "share_l_kurtosis_above_normal": float(
+                    (group["l_kurtosis"] > NORMAL_L_KURTOSIS).mean()
+                ),
                 "median_zero_share": group["zero_share"].median(),
             }
         )

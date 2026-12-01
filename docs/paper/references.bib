@@ -1,11 +1,11 @@
-% Bibliography for the learned-marginal / CLOVER paper.
+% Bibliography for "From Gaussian to learned marginals in coherent hierarchical
+% forecasting".
 %
-% Every entry below was checked against a public record (publisher page, proceedings
-% listing, or DBLP) except those explicitly marked NEEDS-VERIFICATION, where the paper
-% exists but the author list or page range was not confirmed. Verify those before
-% submission.
+% Verification: every entry was checked against a publisher page, proceedings
+% listing, DBLP or RePEc record. Where only the first author of a recent paper could
+% be confirmed, the entry says so with "and others" rather than guessing the rest.
 
-% ---------------------------------------------------------------- the base model
+% ================================================================ the base model
 @article{olivares2024clover,
   title   = {{CLOVER}: Probabilistic Forecasting with Coherent Learning Objective
              Reparameterization},
@@ -13,11 +13,41 @@
              Meetei, Oinam Nganba and Cao, Mengfei and Mahoney, Michael W.},
   journal = {Transactions on Machine Learning Research},
   year    = {2024},
-  note    = {OpenReview ID q7YXEbFOAt},
   url     = {https://openreview.net/forum?id=q7YXEbFOAt}
 }
 
-% ------------------------------------------------- hierarchical point forecasting
+@misc{wen2017mqrnn,
+  title         = {A Multi-Horizon Quantile Recurrent Forecaster},
+  author        = {Wen, Ruofeng and Torkkola, Kari and Narayanaswamy, Balakrishnan and
+                   Madeka, Dhruv},
+  year          = {2017},
+  eprint        = {1711.11053},
+  archivePrefix = {arXiv},
+  note          = {NeurIPS 2017 Time Series Workshop}
+}
+
+@misc{oord2016wavenet,
+  title         = {{WaveNet}: A Generative Model for Raw Audio},
+  author        = {van den Oord, A{\"a}ron and Dieleman, Sander and Zen, Heiga and
+                   Simonyan, Karen and Vinyals, Oriol and Graves, Alex and
+                   Kalchbrenner, Nal and Senior, Andrew and Kavukcuoglu, Koray},
+  year          = {2016},
+  eprint        = {1609.03499},
+  archivePrefix = {arXiv}
+}
+
+% ===================================================== hierarchical forecasting
+@article{athanasopoulos2009hierarchical,
+  title   = {Hierarchical forecasts for {A}ustralian domestic tourism},
+  author  = {Athanasopoulos, George and Ahmed, Roman A. and Hyndman, Rob J.},
+  journal = {International Journal of Forecasting},
+  volume  = {25},
+  number  = {1},
+  pages   = {146--166},
+  year    = {2009},
+  doi     = {10.1016/j.ijforecast.2008.07.004}
+}
+
 @article{hyndman2011optimal,
   title   = {Optimal combination forecasts for hierarchical time series},
   author  = {Hyndman, Rob J. and Ahmed, Roman A. and Athanasopoulos, George and
@@ -43,18 +73,42 @@
   doi     = {10.1080/01621459.2018.1448825}
 }
 
-@article{athanasopoulos2009hierarchical,
-  title   = {Hierarchical forecasts for Australian domestic tourism},
-  author  = {Athanasopoulos, George and Ahmed, Roman A. and Hyndman, Rob J.},
+@article{panagiotelis2021geometric,
+  title   = {Forecast reconciliation: A geometric view with new insights on bias
+             correction},
+  author  = {Panagiotelis, Anastasios and Athanasopoulos, George and
+             Gamakumara, Puwasala and Hyndman, Rob J.},
   journal = {International Journal of Forecasting},
-  volume  = {25},
+  volume  = {37},
   number  = {1},
-  pages   = {146--166},
-  year    = {2009},
-  doi     = {10.1016/j.ijforecast.2008.07.004}
+  pages   = {343--359},
+  year    = {2021},
+  doi     = {10.1016/j.ijforecast.2020.06.004}
 }
 
-% ------------------------------------ coherent *probabilistic* hierarchical work
+@article{athanasopoulos2024review,
+  title   = {Forecast reconciliation: A review},
+  author  = {Athanasopoulos, George and Hyndman, Rob J. and Kourentzes, Nikolaos and
+             Panagiotelis, Anastasios},
+  journal = {International Journal of Forecasting},
+  volume  = {40},
+  number  = {2},
+  pages   = {430--456},
+  year    = {2024},
+  doi     = {10.1016/j.ijforecast.2023.10.010}
+}
+
+@book{hyndman2021fpp3,
+  title     = {Forecasting: Principles and Practice},
+  author    = {Hyndman, Rob J. and Athanasopoulos, George},
+  edition   = {3rd},
+  publisher = {OTexts},
+  address   = {Melbourne, Australia},
+  year      = {2021},
+  url       = {https://otexts.com/fpp3/}
+}
+
+% ----------------------------------------- probabilistic hierarchical forecasting
 @inproceedings{taieb2017coherent,
   title     = {Coherent Probabilistic Forecasts for Hierarchical Time Series},
   author    = {Ben Taieb, Souhaib and Taylor, James W. and Hyndman, Rob J.},
@@ -62,8 +116,31 @@
   series    = {PMLR},
   volume    = {70},
   pages     = {3348--3357},
-  year      = {2017},
-  url       = {http://proceedings.mlr.press/v70/taieb17a/taieb17a.pdf}
+  year      = {2017}
+}
+
+@article{taieb2021smartmeter,
+  title   = {Hierarchical Probabilistic Forecasting of Electricity Demand With Smart
+             Meter Data},
+  author  = {Ben Taieb, Souhaib and Taylor, James W. and Hyndman, Rob J.},
+  journal = {Journal of the American Statistical Association},
+  volume  = {116},
+  number  = {533},
+  pages   = {27--43},
+  year    = {2021},
+  doi     = {10.1080/01621459.2020.1736081}
+}
+
+@article{jeon2019probabilistic,
+  title   = {Probabilistic forecast reconciliation with applications to wind power and
+             electric load},
+  author  = {Jeon, Jooyoung and Panagiotelis, Anastasios and Petropoulos, Fotios},
+  journal = {European Journal of Operational Research},
+  volume  = {279},
+  number  = {2},
+  pages   = {364--379},
+  year    = {2019},
+  doi     = {10.1016/j.ejor.2019.05.020}
 }
 
 @article{panagiotelis2023probabilistic,
@@ -79,6 +156,20 @@
   doi     = {10.1016/j.ejor.2022.07.040}
 }
 
+@inproceedings{corani2021bayes,
+  title     = {Probabilistic Reconciliation of Hierarchical Forecast via {B}ayes' Rule},
+  author    = {Corani, Giorgio and Azzimonti, Dario and Augusto, Jo{\~a}o P. S. C. and
+               Zaffalon, Marco},
+  booktitle = {Machine Learning and Knowledge Discovery in Databases (ECML PKDD 2020)},
+  series    = {Lecture Notes in Computer Science},
+  volume    = {12459},
+  pages     = {211--226},
+  publisher = {Springer},
+  year      = {2021},
+  doi       = {10.1007/978-3-030-67664-3_13}
+}
+
+% ------------------------------------------ neural end-to-end hierarchical models
 @inproceedings{rangapuram2021endtoend,
   title     = {End-to-End Learning of Coherent Probabilistic Forecasts for
                Hierarchical Time Series},
@@ -88,20 +179,106 @@
   series    = {PMLR},
   volume    = {139},
   pages     = {8832--8843},
-  year      = {2021},
-  url       = {http://proceedings.mlr.press/v139/rangapuram21a/rangapuram21a.pdf}
+  year      = {2021}
 }
 
-% --------------------------------- flows and copulas for multivariate forecasting
+@inproceedings{han2021sharq,
+  title     = {Simultaneously Reconciled Quantile Forecasting of Hierarchically Related
+               Time Series},
+  author    = {Han, Xing and Dasgupta, Sambarta and Ghosh, Joydeep},
+  booktitle = {Proceedings of the 24th International Conference on Artificial
+               Intelligence and Statistics},
+  series    = {PMLR},
+  volume    = {130},
+  pages     = {190--198},
+  year      = {2021}
+}
+
+@article{olivares2024dpmn,
+  title   = {Probabilistic hierarchical forecasting with deep {P}oisson mixtures},
+  author  = {Olivares, Kin G. and Meetei, O. Nganba and Ma, Ruijun and Reddy, Rohan
+             and Cao, Mengfei and Dicker, Lee},
+  journal = {International Journal of Forecasting},
+  volume  = {40},
+  number  = {2},
+  pages   = {470--489},
+  year    = {2024},
+  doi     = {10.1016/j.ijforecast.2023.04.007}
+}
+
+@misc{olivares2023hint,
+  title         = {{HINT}: Hierarchical Mixture Networks For Coherent Probabilistic
+                   Forecasting},
+  author        = {Olivares, Kin G. and Luo, David and Challu, Cristian and
+                   La Vattiata, Stefania and Mergenthaler, Max and Dubrawski, Artur},
+  year          = {2023},
+  eprint        = {2305.07089},
+  archivePrefix = {arXiv}
+}
+
+@misc{kamarthi2022profhit,
+  title         = {When Rigidity Hurts: Soft Consistency Regularization for
+                   Probabilistic Hierarchical Time Series Forecasting},
+  author        = {Kamarthi, Harshavardhan and Kong, Lingkai and Rodr{\'i}guez,
+                   Alexander and Zhang, Chao and Prakash, B. Aditya},
+  year          = {2022},
+  eprint        = {2206.07940},
+  archivePrefix = {arXiv},
+  note          = {Earlier versions titled {PROFHiT}}
+}
+
+% Flows used inside or around a reconciliation step.
+@inproceedings{wang2022flowrecon,
+  title     = {End-to-End Modeling of Hierarchical Time Series Using Autoregressive
+               Transformer and Conditional Normalizing Flow-based Reconciliation},
+  author    = {Wang, Shiyu and Zhou, Fan and Sun, Yinbo and Ma, Lintao and
+               Zhang, James and Zheng, Yangfei},
+  booktitle = {IEEE International Conference on Data Mining Workshops (ICDMW)},
+  year      = {2022},
+  note      = {arXiv:2212.13706}
+}
+
+@inproceedings{wang2024neuralreconciler,
+  title     = {{NeuralReconciler} for Hierarchical Time Series Forecasting},
+  author    = {Wang, Shiyu and others},
+  booktitle = {Proceedings of the 17th ACM International Conference on Web Search and
+               Data Mining (WSDM)},
+  pages     = {731--739},
+  year      = {2024},
+  doi       = {10.1145/3616855.3635806}
+}
+
+@inproceedings{wang2025frt,
+  title     = {Flow-based Reconcile Transformer for Hierarchical Time Series},
+  author    = {Wang, Shiyu and others},
+  booktitle = {Proceedings of the 31st ACM SIGKDD Conference on Knowledge Discovery and
+               Data Mining},
+  year      = {2025},
+  doi       = {10.1145/3711896.3737224}
+}
+
+% ================================================= distributional forecasting
+@article{salinas2020deepar,
+  title   = {{DeepAR}: Probabilistic forecasting with autoregressive recurrent
+             networks},
+  author  = {Salinas, David and Flunkert, Valentin and Gasthaus, Jan and
+             Januschowski, Tim},
+  journal = {International Journal of Forecasting},
+  volume  = {36},
+  number  = {3},
+  pages   = {1181--1191},
+  year    = {2020},
+  doi     = {10.1016/j.ijforecast.2019.07.001}
+}
+
 @inproceedings{salinas2019copula,
-  title     = {High-dimensional multivariate forecasting with low-rank Gaussian
+  title     = {High-dimensional multivariate forecasting with low-rank {G}aussian
                Copula Processes},
   author    = {Salinas, David and Bohlke-Schneider, Michael and Callot, Laurent and
                Medico, Roberto and Gasthaus, Jan},
   booktitle = {Advances in Neural Information Processing Systems 32},
   pages     = {6824--6834},
-  year      = {2019},
-  url       = {https://proceedings.neurips.cc/paper/2019/hash/0b105cf1504c4e241fcc6d519ea962fb-Abstract.html}
+  year      = {2019}
 }
 
 @inproceedings{rasul2021multivariate,
@@ -110,53 +287,144 @@
   author    = {Rasul, Kashif and Sheikh, Abdul-Saboor and Schuster, Ingmar and
                Bergmann, Urs and Vollgraf, Roland},
   booktitle = {International Conference on Learning Representations},
-  year      = {2021},
-  eprint    = {2002.06103},
-  archivePrefix = {arXiv}
+  year      = {2021}
 }
 
-@inproceedings{wang2024neuralreconciler,
-  title     = {{NeuralReconciler} for Hierarchical Time Series Forecasting},
-  author    = {Wang, Shiyu and Sun, Yinbo and Shi, Xiaoming and Zhu, Shiyi and
-               Ma, Lin-Tao and Zhang, James and Zheng, Yifei and Liu, Jian},
-  booktitle = {Proceedings of the 17th ACM International Conference on Web Search and
-               Data Mining (WSDM)},
-  pages     = {731--739},
-  year      = {2024},
-  doi       = {10.1145/3616855.3635806}
+@inproceedings{gasthaus2019sqf,
+  title     = {Probabilistic Forecasting with Spline Quantile Function {RNN}s},
+  author    = {Gasthaus, Jan and Benidis, Konstantinos and Wang, Yuyang and
+               Rangapuram, Syama Sundar and Salinas, David and Flunkert, Valentin and
+               Januschowski, Tim},
+  booktitle = {Proceedings of the 22nd International Conference on Artificial
+               Intelligence and Statistics},
+  series    = {PMLR},
+  volume    = {89},
+  pages     = {1901--1910},
+  year      = {2019}
 }
 
-@inproceedings{frt2025,
-  title     = {{FRT}: Flow-based Reconcile Transformer for Hierarchical Time Series},
-  author    = {NEEDS-VERIFICATION},
-  booktitle = {Proceedings of the 31st ACM SIGKDD Conference on Knowledge Discovery
-               and Data Mining},
-  year      = {2025},
-  doi       = {10.1145/3711896.3737224},
-  note      = {Author list not verified; confirm before submission}
+@inproceedings{park2022isqf,
+  title     = {Learning Quantile Functions without Quantile Crossing for
+               Distribution-free Time Series Forecasting},
+  author    = {Park, Youngsuk and Maddix, Danielle C. and Aubet, Fran{\c{c}}ois-Xavier
+               and Kan, Kelvin and Gasthaus, Jan and Wang, Yuyang},
+  booktitle = {Proceedings of the 25th International Conference on Artificial
+               Intelligence and Statistics},
+  series    = {PMLR},
+  volume    = {151},
+  pages     = {8127--8150},
+  year      = {2022}
 }
 
-@misc{autoregressiveflowrecon2022,
-  title         = {End-to-End Modeling of Hierarchical Time Series Using
-                   Autoregressive Transformer and Conditional Normalizing
-                   Flow-based Reconciliation},
-  author        = {NEEDS-VERIFICATION},
-  year          = {2022},
-  eprint        = {2212.13706},
-  archivePrefix = {arXiv},
-  note          = {Author list not verified; confirm before submission}
+@inproceedings{challu2023nhits,
+  title     = {{NHITS}: Neural Hierarchical Interpolation for Time Series Forecasting},
+  author    = {Challu, Cristian and Olivares, Kin G. and Oreshkin, Boris N. and
+               Garza Ramirez, Federico and Mergenthaler Canseco, Max and
+               Dubrawski, Artur},
+  booktitle = {Proceedings of the AAAI Conference on Artificial Intelligence},
+  volume    = {37},
+  number    = {6},
+  pages     = {6989--6997},
+  year      = {2023},
+  doi       = {10.1609/aaai.v37i6.25854}
 }
 
-@misc{coherentaggregation2023,
-  title         = {Probabilistic Forecasting with Coherent Aggregation},
-  author        = {NEEDS-VERIFICATION},
-  year          = {2023},
-  eprint        = {2307.09797},
-  archivePrefix = {arXiv},
-  note          = {Author list not verified; confirm before submission}
+@techreport{bishop1994mdn,
+  title       = {Mixture Density Networks},
+  author      = {Bishop, Christopher M.},
+  institution = {Aston University},
+  number      = {NCRG/94/004},
+  year        = {1994}
 }
 
-% ------------------------------------------------------ normalizing flow machinery
+% ---------------------------------------------- skewed and heavy-tailed families
+@article{azzalini2003skewt,
+  title   = {Distributions generated by perturbation of symmetry with emphasis on a
+             multivariate skew $t$-distribution},
+  author  = {Azzalini, Adelchi and Capitanio, Antonella},
+  journal = {Journal of the Royal Statistical Society: Series B},
+  volume  = {65},
+  number  = {2},
+  pages   = {367--389},
+  year    = {2003},
+  doi     = {10.1111/1467-9868.00391}
+}
+
+@article{fernandez1998skew,
+  title   = {On {B}ayesian Modeling of Fat Tails and Skewness},
+  author  = {Fern{\'a}ndez, Carmen and Steel, Mark F. J.},
+  journal = {Journal of the American Statistical Association},
+  volume  = {93},
+  number  = {441},
+  pages   = {359--371},
+  year    = {1998},
+  doi     = {10.1080/01621459.1998.10474117}
+}
+
+@article{wilson1931chi,
+  title   = {The Distribution of Chi-Square},
+  author  = {Wilson, Edwin B. and Hilferty, Margaret M.},
+  journal = {Proceedings of the National Academy of Sciences},
+  volume  = {17},
+  number  = {12},
+  pages   = {684--688},
+  year    = {1931},
+  doi     = {10.1073/pnas.17.12.684}
+}
+
+@article{cont2001stylized,
+  title   = {Empirical properties of asset returns: stylized facts and statistical
+             issues},
+  author  = {Cont, Rama},
+  journal = {Quantitative Finance},
+  volume  = {1},
+  number  = {2},
+  pages   = {223--236},
+  year    = {2001},
+  doi     = {10.1080/713665670}
+}
+
+@inproceedings{jang2017gumbel,
+  title     = {Categorical Reparameterization with {G}umbel-Softmax},
+  author    = {Jang, Eric and Gu, Shixiang and Poole, Ben},
+  booktitle = {International Conference on Learning Representations},
+  year      = {2017}
+}
+
+% ------------------------------------------------------------------- copulas
+@article{sklar1959,
+  title   = {Fonctions de r{\'e}partition {\`a} $n$ dimensions et leurs marges},
+  author  = {Sklar, Abe},
+  journal = {Publications de l'Institut de Statistique de l'Universit{\'e} de Paris},
+  volume  = {8},
+  pages   = {229--231},
+  year    = {1959}
+}
+
+@book{nelsen2006copulas,
+  title     = {An Introduction to Copulas},
+  author    = {Nelsen, Roger B.},
+  edition   = {2nd},
+  series    = {Springer Series in Statistics},
+  publisher = {Springer},
+  address   = {New York},
+  year      = {2006},
+  doi       = {10.1007/0-387-28678-0}
+}
+
+@article{smith2016copula,
+  title   = {Asymmetric Forecast Densities for {U.S.} Macroeconomic Variables from a
+             {G}aussian Copula Model of Cross-Sectional and Serial Dependence},
+  author  = {Smith, Michael S. and Vahey, Shaun P.},
+  journal = {Journal of Business \& Economic Statistics},
+  volume  = {34},
+  number  = {3},
+  pages   = {416--434},
+  year    = {2016},
+  doi     = {10.1080/07350015.2015.1044533}
+}
+
+% ---------------------------------------------------------- normalizing flows
 @inproceedings{rezende2015nf,
   title     = {Variational Inference with Normalizing Flows},
   author    = {Rezende, Danilo Jimenez and Mohamed, Shakir},
@@ -186,6 +454,17 @@
   year      = {2019}
 }
 
+@article{gregory1982rqs,
+  title   = {Piecewise Rational Quadratic Interpolation to Monotonic Data},
+  author  = {Gregory, J. A. and Delbourgo, R.},
+  journal = {IMA Journal of Numerical Analysis},
+  volume  = {2},
+  number  = {2},
+  pages   = {123--130},
+  year    = {1982},
+  doi     = {10.1093/imanum/2.2.123}
+}
+
 @article{papamakarios2021nf,
   title   = {Normalizing Flows for Probabilistic Modeling and Inference},
   author  = {Papamakarios, George and Nalisnick, Eric and Rezende, Danilo Jimenez and
@@ -197,7 +476,29 @@
   year    = {2021}
 }
 
-% ---------------------------------------------------------- scoring and evaluation
+@article{kobyzev2021nf,
+  title   = {Normalizing Flows: An Introduction and Review of Current Methods},
+  author  = {Kobyzev, Ivan and Prince, Simon J. D. and Brubaker, Marcus A.},
+  journal = {IEEE Transactions on Pattern Analysis and Machine Intelligence},
+  volume  = {43},
+  number  = {11},
+  pages   = {3964--3979},
+  year    = {2021},
+  doi     = {10.1109/TPAMI.2020.2992934}
+}
+
+% ==================================================== scoring and evaluation
+@article{matheson1976scoring,
+  title   = {Scoring Rules for Continuous Probability Distributions},
+  author  = {Matheson, James E. and Winkler, Robert L.},
+  journal = {Management Science},
+  volume  = {22},
+  number  = {10},
+  pages   = {1087--1096},
+  year    = {1976},
+  doi     = {10.1287/mnsc.22.10.1087}
+}
+
 @article{gneiting2007strictly,
   title   = {Strictly Proper Scoring Rules, Prediction, and Estimation},
   author  = {Gneiting, Tilmann and Raftery, Adrian E.},
@@ -219,6 +520,54 @@
   doi     = {10.1146/annurev-statistics-062713-085831}
 }
 
+@article{gneiting2007calibration,
+  title   = {Probabilistic forecasts, calibration and sharpness},
+  author  = {Gneiting, Tilmann and Balabdaoui, Fadoua and Raftery, Adrian E.},
+  journal = {Journal of the Royal Statistical Society: Series B},
+  volume  = {69},
+  number  = {2},
+  pages   = {243--268},
+  year    = {2007},
+  doi     = {10.1111/j.1467-9868.2007.00587.x}
+}
+
+@article{gneiting2008multivariate,
+  title   = {Assessing probabilistic forecasts of multivariate quantities, with an
+             application to ensemble predictions of surface winds},
+  author  = {Gneiting, Tilmann and Stanberry, Larissa I. and Grimit, Eric P. and
+             Held, Leonhard and Johnson, Nicholas A.},
+  journal = {TEST},
+  volume  = {17},
+  number  = {2},
+  pages   = {211--235},
+  year    = {2008},
+  doi     = {10.1007/s11749-008-0114-x}
+}
+
+@article{scheuerer2015variogram,
+  title   = {Variogram-Based Proper Scoring Rules for Probabilistic Forecasts of
+             Multivariate Quantities},
+  author  = {Scheuerer, Michael and Hamill, Thomas M.},
+  journal = {Monthly Weather Review},
+  volume  = {143},
+  number  = {4},
+  pages   = {1321--1334},
+  year    = {2015},
+  doi     = {10.1175/MWR-D-14-00269.1}
+}
+
+@article{diebold1998density,
+  title   = {Evaluating Density Forecasts with Applications to Financial Risk
+             Management},
+  author  = {Diebold, Francis X. and Gunther, Todd A. and Tay, Anthony S.},
+  journal = {International Economic Review},
+  volume  = {39},
+  number  = {4},
+  pages   = {863--883},
+  year    = {1998},
+  doi     = {10.2307/2527342}
+}
+
 @article{zamo2018crps,
   title   = {Estimation of the Continuous Ranked Probability Score with Limited
              Information and Applications to Ensemble Weather Forecasts},
@@ -230,46 +579,28 @@
   doi     = {10.1007/s11004-017-9709-7}
 }
 
-% --------------------------------------------------------------- other primitives
-@article{salinas2020deepar,
-  title   = {{DeepAR}: Probabilistic forecasting with autoregressive recurrent
-             networks},
-  author  = {Salinas, David and Flunkert, Valentin and Gasthaus, Jan and
-             Januschowski, Tim},
+@article{tashman2000outofsample,
+  title   = {Out-of-sample tests of forecasting accuracy: an analysis and review},
+  author  = {Tashman, Leonard J.},
   journal = {International Journal of Forecasting},
-  volume  = {36},
-  number  = {3},
-  pages   = {1181--1191},
-  year    = {2020},
-  doi     = {10.1016/j.ijforecast.2019.07.001}
+  volume  = {16},
+  number  = {4},
+  pages   = {437--450},
+  year    = {2000},
+  doi     = {10.1016/S0169-2070(00)00065-0}
 }
 
-@article{sklar1959,
-  title   = {Fonctions de r{\'e}partition {\`a} $n$ dimensions et leurs marges},
-  author  = {Sklar, Abe},
-  journal = {Publications de l'Institut de Statistique de l'Universit{\'e} de Paris},
-  volume  = {8},
-  pages   = {229--231},
-  year    = {1959}
-}
-
-@article{azzalini2003skewt,
-  title   = {Distributions generated by perturbation of symmetry with emphasis on a
-             multivariate skew $t$-distribution},
-  author  = {Azzalini, Adelchi and Capitanio, Antonella},
+% ======================================================= statistical testing
+@article{hosking1990lmoments,
+  title   = {L-Moments: Analysis and Estimation of Distributions Using Linear
+             Combinations of Order Statistics},
+  author  = {Hosking, J. R. M.},
   journal = {Journal of the Royal Statistical Society: Series B},
-  volume  = {65},
-  number  = {2},
-  pages   = {367--389},
-  year    = {2003},
-  doi     = {10.1111/1467-9868.00391}
-}
-
-@inproceedings{kingma2015adam,
-  title     = {Adam: A Method for Stochastic Optimization},
-  author    = {Kingma, Diederik P. and Ba, Jimmy},
-  booktitle = {International Conference on Learning Representations},
-  year      = {2015}
+  volume  = {52},
+  number  = {1},
+  pages   = {105--124},
+  year    = {1990},
+  doi     = {10.1111/j.2517-6161.1990.tb01775.x}
 }
 
 @article{dagostino1973,
@@ -284,6 +615,17 @@
   doi     = {10.1093/biomet/60.3.613}
 }
 
+@article{jarque1987normality,
+  title   = {A Test for Normality of Observations and Regression Residuals},
+  author  = {Jarque, Carlos M. and Bera, Anil K.},
+  journal = {International Statistical Review},
+  volume  = {55},
+  number  = {2},
+  pages   = {163--172},
+  year    = {1987},
+  doi     = {10.2307/1403192}
+}
+
 @article{benjamini1995fdr,
   title   = {Controlling the False Discovery Rate: A Practical and Powerful Approach
              to Multiple Testing},
@@ -293,4 +635,62 @@
   number  = {1},
   pages   = {289--300},
   year    = {1995}
+}
+
+@article{holm1979sequential,
+  title   = {A Simple Sequentially Rejective Multiple Test Procedure},
+  author  = {Holm, Sture},
+  journal = {Scandinavian Journal of Statistics},
+  volume  = {6},
+  number  = {2},
+  pages   = {65--70},
+  year    = {1979}
+}
+
+@article{wilcoxon1945,
+  title   = {Individual Comparisons by Ranking Methods},
+  author  = {Wilcoxon, Frank},
+  journal = {Biometrics Bulletin},
+  volume  = {1},
+  number  = {6},
+  pages   = {80--83},
+  year    = {1945},
+  doi     = {10.2307/3001968}
+}
+
+@article{friedman1937,
+  title   = {The Use of Ranks to Avoid the Assumption of Normality Implicit in the
+             Analysis of Variance},
+  author  = {Friedman, Milton},
+  journal = {Journal of the American Statistical Association},
+  volume  = {32},
+  number  = {200},
+  pages   = {675--701},
+  year    = {1937},
+  doi     = {10.1080/01621459.1937.10503522}
+}
+
+@article{demsar2006statistical,
+  title   = {Statistical Comparisons of Classifiers over Multiple Data Sets},
+  author  = {Dem{\v{s}}ar, Janez},
+  journal = {Journal of Machine Learning Research},
+  volume  = {7},
+  pages   = {1--30},
+  year    = {2006}
+}
+
+@book{efron1993bootstrap,
+  title     = {An Introduction to the Bootstrap},
+  author    = {Efron, Bradley and Tibshirani, Robert J.},
+  publisher = {Chapman \& Hall},
+  address   = {New York},
+  year      = {1993}
+}
+
+% ==================================================================== tools
+@inproceedings{kingma2015adam,
+  title     = {Adam: A Method for Stochastic Optimization},
+  author    = {Kingma, Diederik P. and Ba, Jimmy},
+  booktitle = {International Conference on Learning Representations},
+  year      = {2015}
 }
