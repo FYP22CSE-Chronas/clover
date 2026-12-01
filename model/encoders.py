@@ -70,3 +70,55 @@ class FlatMLPEncoder(nn.Module):
         """[B, N, L] plus optional [B, N, X, L] -> [B, N, C]."""
         folded, b, n = _fold(y, hist_exog)
         return self.mlp(folded.reshape(b * n, -1)).reshape(b, n, self.out_channels)
+
+
+@ENCODERS.register("transformer")
+class TransformerEncoder(nn.Module):
+    """Shared-weight self-attention over each series' input window (E4).
+
+    A drop-in for `dilated_conv`: same input, same [B, N, C] output, so the mixer,
+    decoder, head and loss are untouched. Each time step is projected to `d_model`,
+    given a learned position embedding, passed through `n_layers` pre-LayerNorm
+    Transformer layers, and the final step is read out -- the step the causal
+    convolution also returns -- then projected to `channels`. Every input step is
+    history, so attention is unmasked. Dropout defaults to 0, as elsewhere in CLOVER.
+    """
+
+    def __init__(
+        self,
+        in_channels: int,
+        input_size: int,
+        channels: int = 10,
+        d_model: int = 32,
+        n_layers: int = 2,
+        n_heads: int = 4,
+        ff_mult: int = 2,
+        dropout: float = 0.0,
+        **_: object,
+    ) -> None:
+        super().__init__()
+        if d_model % n_heads:
+            raise ValueError(f"d_model={d_model} is not divisible by n_heads={n_heads}")
+        self.out_channels = channels
+        self.input_proj = nn.Linear(in_channels, d_model)
+        self.position = nn.Parameter(torch.zeros(1, input_size, d_model))
+        nn.init.normal_(self.position, std=0.02)
+        layer = nn.TransformerEncoderLayer(
+            d_model,
+            n_heads,
+            dim_feedforward=ff_mult * d_model,
+            dropout=dropout,
+            activation="gelu",
+            batch_first=True,
+            norm_first=True,
+        )
+        self.layers = nn.TransformerEncoder(layer, n_layers, enable_nested_tensor=False)
+        self.norm = nn.LayerNorm(d_model)
+        self.readout = nn.Linear(d_model, channels)
+
+    def forward(self, y: Tensor, hist_exog: Tensor | None = None) -> Tensor:
+        """[B, N, L] plus optional [B, N, X, L] -> [B, N, C]."""
+        folded, b, n = _fold(y, hist_exog)  # [B*N, C_in, L]
+        x = self.input_proj(folded.transpose(1, 2)) + self.position  # [B*N, L, d]
+        x = self.norm(self.layers(x))
+        return self.readout(x[:, -1]).reshape(b, n, self.out_channels)

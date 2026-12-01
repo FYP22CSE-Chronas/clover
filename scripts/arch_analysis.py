@@ -112,10 +112,15 @@ def holm(p: list[float]) -> list[float]:
     return adj.tolist()
 
 
-def compare(df: pd.DataFrame) -> list[dict]:
+def compare(df: pd.DataFrame, base_arm: str | None = None) -> list[dict]:
     out = []
     for dataset in sorted(df.dataset.unique()):
-        for k, (arm, base) in enumerate(COMPARISONS.get(dataset, DEFAULT_COMPARISON)):
+        if base_arm is None:
+            pairs = COMPARISONS.get(dataset, DEFAULT_COMPARISON)
+        else:
+            arms = sorted(set(df[df.dataset == dataset].arm) - {base_arm})
+            pairs = [(arm, base_arm) for arm in arms]
+        for k, (arm, base) in enumerate(pairs):
             if not {arm, base} <= set(df[df.dataset == dataset].arm):
                 continue
             for metric in GROUPS:
@@ -151,7 +156,32 @@ def fmt_p(p):
     return "—" if p is None else ("<0.001" if p < 1e-3 else f"{p:.3f}")
 
 
-def report(df: pd.DataFrame, role: str) -> str:
+def selection_ranks(df: pd.DataFrame, exclude: tuple[str, ...]) -> str:
+    """Mean rank of each arm's dev Overall sCRPS across datasets (1 = best)."""
+    cand = df[~df.arm.isin(exclude)]
+    means = cand.groupby(["dataset", "arm"])["Overall"].mean().unstack("arm")
+    ranks = means.rank(axis=1)
+    params = cand.groupby(["dataset", "arm"])["encoder_params"].first().unstack("arm")
+    lines = ["### Selection: dev Overall sCRPS (rank) per dataset\n"]
+    lines.append("| Arm | " + " | ".join(means.index) + " | Mean rank | Encoder params |")
+    lines.append("|---|" + "---|" * (len(means.index) + 2))
+    for arm in ranks.mean().sort_values().index:
+        cells = [
+            f"{means.loc[d, arm]:.4f} ({ranks.loc[d, arm]:.0f})" for d in means.index
+        ]
+        p = " / ".join(f"{int(v):,}" for v in params[arm].dropna())
+        lines.append(
+            f"| {arm} | " + " | ".join(cells) + f" | {ranks[arm].mean():.2f} | {p} |"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def report(
+    df: pd.DataFrame,
+    role: str,
+    base_arm: str | None = None,
+    rank_exclude: tuple[str, ...] | None = None,
+) -> str:
     lines = [f"## {role} origins: {len(df)} runs\n"]
     lines.append("### sCRPS, mean ± sd across seeds (each seed averaged over origins)\n")
     lines.append("| Dataset | Arm | Overall | Top | Intermediate | Bottom |")
@@ -175,7 +205,7 @@ def report(df: pd.DataFrame, role: str) -> str:
             "| Dataset | Arm vs base | Metric | n | Wins | Δ% [95% CI] | p | p (Holm) |"
         )
         lines.append("|---|---|---|---|---|---|---|---|")
-        for r in compare(df):
+        for r in compare(df, base_arm):
             pair = f"{r['arm']} vs {r['base']}"
             ci = f"{r['delta']:+.1f} [{r['lo']:+.1f}, {r['hi']:+.1f}]"
             lines.append(
@@ -183,6 +213,9 @@ def report(df: pd.DataFrame, role: str) -> str:
                 f"| {r['wins']}/{r['n']} | {ci} "
                 f"| {fmt_p(r['p'])} | {fmt_p(r.get('p_holm'))} |"
             )
+
+    if role == "dev" and rank_exclude is not None:
+        lines.append("\n" + selection_ranks(df, rank_exclude))
 
     lines.append("\n### Calibration and dependence (mean over all cells)\n")
     lines.append(
@@ -228,6 +261,13 @@ def report(df: pd.DataFrame, role: str) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--jsonl", default="results/arch/runs.jsonl")
+    parser.add_argument("--base", default=None, help="compare every arm to this one")
+    parser.add_argument(
+        "--rank-exclude",
+        nargs="*",
+        default=None,
+        help="on dev, rank the arms not listed here, for selection",
+    )
     parser.add_argument("--role", default="eval", choices=["eval", "dev"])
     parser.add_argument("--out", default=None, help="also write the markdown here")
     args = parser.parse_args(argv)
@@ -235,7 +275,12 @@ def main(argv: list[str] | None = None) -> int:
     if df.empty:
         print(f"no {args.role} runs yet")
         return 0
-    text = report(df, args.role)
+    text = report(
+        df,
+        args.role,
+        args.base,
+        tuple(args.rank_exclude) if args.rank_exclude is not None else None,
+    )
     print(text)
     if args.out:
         with open(os.path.join(PROJECT_ROOT, args.out), "w", encoding="utf-8") as f:

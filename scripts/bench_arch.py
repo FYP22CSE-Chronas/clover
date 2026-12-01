@@ -48,7 +48,21 @@ ARMS = {
     "off": ["model.mixer=cross_series_mlp", "model.cross_series_hidden=0"],
     "mlp100": ["model.mixer=cross_series_mlp", "model.cross_series_hidden=100"],
     "gnn100": ["model.mixer=cross_series_gnn", "model.cross_series_hidden=100"],
+    # E4: the dataset's original config (`cnn`) against Transformer encoders that
+    # replace only the temporal CNN; the mixer stays as configured (the MLP, or off
+    # on labour). Named tf<d_model>x<layers>, 4 heads, feed-forward 2 * d_model.
+    "cnn": [],
+    **{
+        f"tf{d}x{n}": [
+            "model.encoder=transformer",
+            f"model.tf_d_model={d}",
+            f"model.tf_layers={n}",
+        ]
+        for d in (16, 32)
+        for n in (1, 2)
+    },
 }
+TF_CANDIDATES = ["tf16x1", "tf16x2", "tf32x1", "tf32x2"]
 # dataset -> (arms, eval origin offsets, dev origin offsets). Eval offsets match
 # scripts/bench_paper.py. Dev offsets continue the same step further back, so every
 # dev window (validation and test) ends before the earliest eval test window.
@@ -62,6 +76,13 @@ PLAN = {
     "tourism_large": (["mlp", "gnn"], [0, 12, 24, 36], [48, 60]),
 }
 FIRST_STAGE = ["labour", "traffic", "tourism_small", "wiki2"]
+# E4 uses the same origins; every arm runs on every dataset, and --arms/--roles pick
+# the selection step (candidates on dev) or the evaluation step (cnn vs chosen).
+E4_PLAN = {d: (["cnn", *TF_CANDIDATES], ev, dev) for d, (_, ev, dev) in PLAN.items()}
+EXPERIMENTS = {
+    "gnn": (PLAN, "results/arch/runs.jsonl"),
+    "e4": (E4_PLAN, "results/arch/e4.jsonl"),
+}
 
 
 def _level_stats(y, samples, lo, hi) -> dict:
@@ -195,10 +216,10 @@ def _read(path: str) -> list[dict]:
         return [json.loads(line) for line in handle if line.strip()]
 
 
-def jobs_for(datasets, arms, seeds: int, roles) -> list[tuple]:
+def jobs_for(datasets, arms, seeds: int, roles, plan=None) -> list[tuple]:
     out = []
     for d in datasets:
-        plan_arms, eval_o, dev_o = PLAN[d]
+        plan_arms, eval_o, dev_o = (plan or PLAN)[d]
         for role, origins in (("eval", eval_o), ("dev", dev_o)):
             if role not in roles:
                 continue
@@ -217,15 +238,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--seeds", type=int, default=5)
     parser.add_argument("--roles", nargs="+", default=["eval", "dev"])
     parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 1))
-    parser.add_argument("--jsonl", default="results/arch/runs.jsonl")
+    parser.add_argument("--experiment", default="gnn", choices=EXPERIMENTS)
+    parser.add_argument("--jsonl", default=None, help="default: the experiment's")
     args = parser.parse_args(argv)
+    plan, default_jsonl = EXPERIMENTS[args.experiment]
+    args.jsonl = args.jsonl or default_jsonl
 
     path = os.path.join(PROJECT_ROOT, args.jsonl)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     done = {(r["dataset"], r["arm"], r["seed"], r["origin_offset"]) for r in _read(path)}
     jobs = [
         j
-        for j in jobs_for(args.datasets, args.arms, args.seeds, args.roles)
+        for j in jobs_for(args.datasets, args.arms, args.seeds, args.roles, plan)
         if j[:4] not in done
     ]
     print(f">>> {len(jobs)} jobs ({len(done)} already done)", flush=True)

@@ -61,6 +61,14 @@ class ModelConfig:
     # head keeps its own class default.
     n_flow_components: int = 8
     flow_a_floor: float = 0.1
+    # Only consumed by `encoder: transformer` (E4); the dilated-conv encoder ignores
+    # them. Its output width is still `temp_conv_channels`, so nothing downstream
+    # changes with the encoder.
+    tf_d_model: int = 32
+    tf_layers: int = 2
+    tf_heads: int = 4
+    tf_ff_mult: int = 2
+    tf_dropout: float = 0.0
     # Adds `A_h @ x_T` to `mu` at every horizon, where `x_T` is the final step of each
     # history channel and `A` is a zero-initialized [H, Nb, X] table: the forecast
     # function of a VECM when the history channels are equilibrium errors. Requires at
@@ -91,6 +99,13 @@ class ModelConfig:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "dilations", tuple(self.dilations))
+        if self.tf_d_model % self.tf_heads:
+            raise ValueError(
+                f"tf_d_model={self.tf_d_model} must be divisible by "
+                f"tf_heads={self.tf_heads}"
+            )
+        if not 0.0 <= self.tf_dropout < 1.0:
+            raise ValueError(f"tf_dropout must lie in [0, 1), got {self.tf_dropout}")
         if not 0 <= self.trend_factors <= self.n_factors:
             raise ValueError(
                 f"trend_factors must lie in [0, n_factors={self.n_factors}], "

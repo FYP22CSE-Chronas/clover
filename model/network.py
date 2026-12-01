@@ -43,14 +43,29 @@ class CLOVER(nn.Module):
         self.n_hierarchy, self.n_bottom = S_t.shape
         self.n_agg = self.n_hierarchy - self.n_bottom
 
-        self.encoder = ENCODERS.create(
-            config.encoder,
-            in_channels=1 + (dims.n_hist_features if config.hist_to_encoder else 0),
-            input_size=dims.input_size,
-            channels=config.temp_conv_channels,
-            dilations=config.dilations,
-            kernel_size=config.kernel_size,
-            residual=config.conv_residual,
+        encoder_factory = ENCODERS.get(config.encoder)
+        encoder_kwargs = {
+            "in_channels": 1 + (dims.n_hist_features if config.hist_to_encoder else 0),
+            "input_size": dims.input_size,
+            "channels": config.temp_conv_channels,
+            "dilations": config.dilations,
+            "kernel_size": config.kernel_size,
+            "residual": config.conv_residual,
+            "d_model": config.tf_d_model,
+            "n_layers": config.tf_layers,
+            "n_heads": config.tf_heads,
+            "ff_mult": config.tf_ff_mult,
+            "dropout": config.tf_dropout,
+        }
+        # Each encoder gets only the arguments its constructor names, so the
+        # convolutional encoder is built exactly as before.
+        encoder_accepted = {
+            name
+            for name, p in inspect.signature(encoder_factory).parameters.items()
+            if p.kind is not inspect.Parameter.VAR_KEYWORD
+        }
+        self.encoder = encoder_factory(
+            **{k: v for k, v in encoder_kwargs.items() if k in encoder_accepted}
         )
         mixer_factory = MIXERS.get(config.mixer)
         mixer_kwargs = {
