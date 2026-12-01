@@ -77,4 +77,60 @@ python scripts/arch_analysis.py --jsonl results/arch/e4.jsonl --base cnn
 
 ## Results
 
-(Appended per step.)
+### Step 1 — selection (2026-12-01)
+
+- **Runs:** 225 runs on dev origins only, with no failures. Full tables are in
+  `results/e4_dev.md`.
+
+Mean dev Overall sCRPS (rank among Transformers):
+
+| Arm | labour | traffic | wiki2 | Mean rank | Encoder params |
+|---|---|---|---|---|---|
+| **tf16x1** | 0.0094 (1) | 0.0732 (1) | 0.3018 (4) | **2.00** | 3.2k / 3.4k / 2.9k |
+| tf32x1 | 0.0099 (4) | 0.0789 (2) | 0.2838 (1) | 2.33 | ~10k |
+| tf32x2 | 0.0099 (3) | 0.0820 (3) | 0.2915 (2) | 2.67 | ~19k |
+| tf16x2 | 0.0096 (2) | 0.0840 (4) | 0.2928 (3) | 3.00 | ~5k |
+| cnn (reference, not ranked) | 0.0091 | 0.0775 | 0.3048 | — | 3.4k / 0.7k / 0.3k |
+
+**Chosen: `tf16x1`**, by the rule above.
+- The choice is not robust. tf16x1 ranks last of the four Transformers on wiki2, and
+  tf32x1 is 0.33 ranks behind it.
+- The rule does not change after the fact, so tf16x1 goes to step 2.
+
+### Step 2 — evaluation (2026-12-02)
+
+- **Runs:** 150 runs, CNN vs `tf16x1` on eval origins, 5 seeds, with no failures.
+  Full tables are in `results/e4_eval.md`.
+- **Comparison:** Overall sCRPS, paired over (origin, seed) cells, with Holm
+  correction across the four datasets.
+
+| Dataset | CNN | tf16x1 | Δ% [95% CI] | Wins | p (Holm) |
+|---|---|---|---|---|---|
+| labour | 0.0097 | **0.0090** | **−7.6 [−13.1, −2.2]** | 16/20 | **0.002** |
+| tourism_small (held out of selection) | 0.0849 | 0.0830 | −2.3 [−5.0, +2.4] | 12/15 | 0.144 |
+| traffic | 0.0229 | 0.0226 | −1.3 [−9.0, +4.7] | 10/20 | 1.000 |
+| wiki2 | 0.3494 | 0.3440 | −1.5 [−7.3, +4.3] | 11/20 | 1.000 |
+
+**Decision:**
+- The Transformer improves Overall sCRPS significantly on labour only. It is lower on
+  the other three datasets, but not significantly.
+- It is never significantly worse.
+- The CNN stays CLOVER's default encoder. The rule needs a majority of datasets.
+- **E5 uses `tf16x1`.** It is the only encoder with a significant Overall gain, and
+  the CNN never beats it significantly.
+
+**Level effects (Holm):**
+- Top: labour −26.1% (p = 0.002); tourism_small −7.8% (p = 0.054).
+- Bottom: labour −5.3% (p < 0.001); wiki2 −4.2% (p = 0.025).
+- The Transformer's Overall sd across seeds is lower than the CNN's on every dataset.
+
+**Cost:**
+- About 2–3k more encoder parameters, under 1% of the total outside labour.
+- Training time per step is 1.3× the CNN's on labour, 1.3× on tourism_small, 2.0× on
+  wiki2 and 3.5× on traffic (L = 56).
+- Inference time stays under 0.1 s per test window.
+- Coherence error is ≤ 9e-7.
+
+**Note:** the CNN arm reproduces the stage-1 MLP/`off` numbers exactly. The configs
+are identical, so this confirms the runs are deterministic across invocations.
+
