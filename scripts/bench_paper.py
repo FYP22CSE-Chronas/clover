@@ -180,7 +180,7 @@ def _one(job: tuple) -> dict:
     torch.set_num_threads(1)
     from config import load_config
     from model.normalization import denormalize_params
-    from pipeline.batching import WindowBatcher
+    from pipeline.batching import WindowBatcher, hist_feature_stats
     from pipeline.runner import build_model, forecast, prepare
     from training.metrics import scrps_by_level
     from training.trainer import Trainer, seed_everything
@@ -194,6 +194,7 @@ def _one(job: tuple) -> dict:
     seed_everything(seed)
     data, features, split = prepare(config)
     model = build_model(config, data, features)
+    hist_stats = hist_feature_stats(features, split.train_end)
 
     def batcher(windows) -> WindowBatcher:
         return WindowBatcher(
@@ -203,6 +204,7 @@ def _one(job: tuple) -> dict:
             h=config.data.h,
             scaler=config.train.scaler,
             device="cpu",
+            hist_stats=hist_stats,
         )
 
     history = Trainer(model, config.train, device="cpu", verbose=False).fit(

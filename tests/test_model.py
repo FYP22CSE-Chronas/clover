@@ -217,7 +217,7 @@ def test_batcher_hands_the_model_its_normalization_stats(dataset) -> None:
     features = build_features(dataset)
     split = build_split(dataset.bottom, L, H, SplitConfig())
     batch = WindowBatcher(split.train, features, input_size=L, h=H).batch([0, 1])
-    assert batch.windows.stats is batch.scale
+    assert batch.windows.scale is batch.scale
 
 
 def test_clover_passes_stats_to_the_gnn(S: np.ndarray) -> None:
@@ -228,7 +228,7 @@ def test_clover_passes_stats_to_the_gnn(S: np.ndarray) -> None:
         S,
     )
     batch = _batch(S.shape[1])
-    with_stats = WindowBatch(insample_y=batch.insample_y, stats=_stats(S.shape[1]))
+    with_stats = WindowBatch(insample_y=batch.insample_y, scale=_stats(S.shape[1]))
     assert not torch.allclose(model(batch).mu, model(with_stats).mu)
 
 
