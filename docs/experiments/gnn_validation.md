@@ -147,3 +147,25 @@ labour.
   - The GNN trains longer before early stopping (wiki2: 1430 vs 895 steps).
 - **Coherence:** the error is ≤ 1e-6 relative for every run, which is float32
   precision; the model is coherent by construction.
+
+### Stage 1b: tourism_large (2026-12-02)
+
+40 eval runs, 5 seeds. tourism_large is held out from every choice. Holm is now
+taken across all five datasets; the full tables are in `results/stage1_eval.md`.
+
+| Level | MLP | GNN | Δ% [95% CI] | GNN better in | p |
+|---|---|---|---|---|---|
+| Overall | 0.1371 | 0.1381 | +0.7 [−1.3, +2.5] | 7/20 | 0.330 (Holm 0.660) |
+| Top (Country) | 0.0565 | 0.0549 | −2.7 [−10.7, +5.3] | 13/20 | 0.388 |
+| Bottom | 0.2678 | 0.2716 | **+1.4 [+0.9, +1.9]** | 2/20 | <0.001 |
+
+- At origin 0 the MLP scores 0.1285. That matches the paper benchmark's Gaussian
+  CLOVER (0.1284, 12 seeds).
+- **Overall is a tie.** The GNN's bottom-level advantage seen on wiki2 and
+  tourism_small reverses here: it is slightly but consistently worse at the bottom.
+- The GNN mixer has 6.4k parameters against the MLP's 1.30M, and trains about 13%
+  faster per step.
+
+**Five-dataset decision, unchanged:** the GNN improves Overall significantly
+nowhere and is worse on traffic (Holm p = 0.042). The default stays
+`cross_series_mlp`.

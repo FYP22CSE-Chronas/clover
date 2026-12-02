@@ -134,3 +134,26 @@ Mean dev Overall sCRPS (rank among Transformers):
 **Note:** the CNN arm reproduces the stage-1 MLP/`off` numbers exactly. The configs
 are identical, so this confirms the runs are deterministic across invocations.
 
+### Step 2b: tourism_large (2026-12-02)
+
+40 eval runs, 5 seeds. tourism_large is held out from selection.
+
+| Level | CNN | tf16x1 | Δ% [95% CI] | Wins | p |
+|---|---|---|---|---|---|
+| Overall | 0.1371 | 0.1365 | −0.4 [−2.4, +1.7] | 10/20 | 0.596 |
+| Top (Country) | 0.0565 | 0.0558 | −1.2 [−14.2, +12.9] | 12/20 | 0.674 |
+| Bottom | 0.2678 | 0.2683 | +0.2 [−0.7, +1.1] | 10/20 | 0.869 |
+
+**Five-dataset Holm, Overall:**
+
+| Dataset | Δ% | p (Holm) |
+|---|---|---|
+| labour | −7.6 | 0.002 |
+| tourism_small | −2.3 | 0.192 |
+| traffic | −1.3 | 1.000 |
+| wiki2 | −1.5 | 1.000 |
+| tourism_large | −0.4 | 1.000 |
+
+- The Transformer is lower on 5 of 5 datasets.
+- It is significant on labour only, and never significantly worse.
+- **The decision is unchanged:** the CNN stays the default, and E5 uses `tf16x1`.
