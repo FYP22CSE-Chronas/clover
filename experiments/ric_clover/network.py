@@ -9,7 +9,7 @@ import torch.nn as nn
 from torch import Tensor
 
 from config import ModelConfig, ModelDims
-from contracts import FactorParams, WindowBatch
+from contracts import CopulaDSFParams, FactorParams, FlowParams, WindowBatch
 from model.network import CLOVER
 
 EPS = 1e-6
@@ -51,10 +51,34 @@ class RICConfig:
     # correlated across series than the innovations the estimate is read from.
     attenuate: bool = False
     attenuate_init: float = 0.8
-    # rho = sigmoid(logit(init) + scale * raw): multiplying the raw parameter makes
+    # `rho = sigmoid(logit(init) + scale * raw)`: multiplying the raw parameter makes
     # Adam move the logit `scale` times faster; at scale 1 the learned shrinkage
     # never left its initial value inside the step budget.
     attenuate_scale: float = 20.0
+    # Match DSF innovation variance Var[dsf(z)] when splitting marginal variance
+    # between idiosyncratic DSF and Gaussian factor loadings.
+    match_flow_var: bool = True
+    # Learn a separate hybrid gate per forecast horizon instead of one global scalar.
+    horizon_hybrid_gate: bool = False
+
+
+def _flow_var(flow_w: Tensor, flow_a: Tensor, flow_b: Tensor) -> Tensor:
+    """Variance of `_dsf_transform(z, w, a, b)` for z ~ N(0, 1) on a 64-pt grid."""
+    n_grid = 64
+    p = (torch.arange(n_grid, device=flow_w.device, dtype=flow_w.dtype) + 0.5) / n_grid
+    z = math.sqrt(2.0) * torch.erfinv(2.0 * p - 1.0)
+    z = z.view(*([1] * (flow_w.dim() - 1)), n_grid).expand(*flow_w.shape[:-1], n_grid)
+    s = (
+        (
+            flow_w.unsqueeze(-2)
+            * torch.sigmoid(flow_a.unsqueeze(-2) * z.unsqueeze(-1) + flow_b.unsqueeze(-2))
+        )
+        .sum(-1)
+        .clamp(EPS, 1.0 - EPS)
+    )
+    t = torch.log(s) - torch.log1p(-s)
+    centered = t - t.mean(dim=-1, keepdim=True)
+    return (centered * centered).mean(dim=-1).clamp_min(1e-4)
 
 
 def pair_classes(S: Tensor) -> Tensor:
@@ -114,7 +138,10 @@ class RICClover(CLOVER):
         else:
             self.register_buffer("shrink_logit", logit)
         if ric.mode == "hybrid":
-            self.hybrid_gate = nn.Parameter(torch.tensor(float(ric.hybrid_gate_init)))
+            gate_shape = (dims.h,) if ric.horizon_hybrid_gate else ()
+            self.hybrid_gate = nn.Parameter(
+                torch.full(gate_shape, float(ric.hybrid_gate_init))
+            )
         if ric.target not in ("identity", "tree") or ric.shrink not in (
             "learned",
             "analytic",
@@ -178,12 +205,19 @@ class RICClover(CLOVER):
 
     def _structure(self, params, batch: WindowBatch):
         params = super()._structure(params, batch)
-        if not isinstance(params, FactorParams):
-            raise TypeError("RIC dependence is defined for the factor_model head only")
-        marginal_var = params.sigma.pow(2) + params.F.pow(2).sum(-1)  # [B, H, Nb]
-        s = marginal_var.clamp_min(EPS).sqrt()
+        is_copula_dsf = isinstance(params, CopulaDSFParams)
+        if not (is_copula_dsf or isinstance(params, (FactorParams, FlowParams))):
+            raise TypeError(
+                "RIC dependence is defined for factor_model, normalizing_flow, "
+                f"normalizing_flow_shared, and copula_dsf heads; "
+                f"got {type(params).__name__}"
+            )
 
         if self.ric.mode == "independent":
+            if is_copula_dsf:
+                return replace(params, F=torch.zeros_like(params.F[..., :1]))
+            marginal_var = params.sigma.pow(2) + params.F.pow(2).sum(-1)
+            s = marginal_var.clamp_min(EPS).sqrt()
             return replace(params, sigma=s, F=torch.zeros_like(params.F[..., :1]))
 
         if self.ric.target == "identity" and self.ric.shrink == "learned":
@@ -199,7 +233,7 @@ class RICClover(CLOVER):
             unit_f = evecs[:, None] * shrunk.sqrt()[:, :, None, :]  # [B, H, Nb, K]
         else:
             unit_f = self._structured_unit_loadings(
-                self._dependence_history(batch), s.shape[1]
+                self._dependence_history(batch), params.mu.shape[1]
             )
         rho = self.attenuation()
         if rho is not None:
@@ -207,12 +241,55 @@ class RICClover(CLOVER):
             unit_f = unit_f * rho.sqrt()[None, :, None, None]
         # R_lam has a unit diagonal, so the leftover per-series variance is exact.
         unit_resid = (1 - unit_f.pow(2).sum(-1)).clamp_min(EPS)
+
+        if is_copula_dsf:
+            scale = (
+                1.0
+                if batch.scale is None
+                else batch.scale.scale.unsqueeze(-1).clamp_min(EPS)
+            )
+            if self.ric.mode == "hybrid":
+                # denormalize_params multiplies F by scale before _copula_draw, so we
+                # mix in raw-sampling space and divide by scale on exit.
+                f_net = params.F * scale
+                denom_net = (1.0 + f_net.pow(2).sum(-1, keepdim=True)).sqrt()
+                unit_f_net = f_net / denom_net
+                unit_resid_net = 1.0 / denom_net.squeeze(-1).pow(2)
+                w = torch.sigmoid(self.hybrid_gate)
+                if w.dim() == 1:
+                    w = w[None, :, None]
+                mixed_unit_f = torch.cat(
+                    [
+                        (1 - w).sqrt().unsqueeze(-1) * unit_f,
+                        w.sqrt().unsqueeze(-1) * unit_f_net,
+                    ],
+                    dim=-1,
+                )
+                mixed_resid = ((1 - w) * unit_resid + w * unit_resid_net).clamp_min(EPS)
+                f_raw = mixed_unit_f / mixed_resid.sqrt().unsqueeze(-1)
+            else:
+                f_raw = unit_f / unit_resid.sqrt().unsqueeze(-1)
+            return replace(params, F=f_raw / scale)
+
+        var_t: Tensor | float = 1.0
+        if isinstance(params, FlowParams) and self.ric.match_flow_var:
+            var_t = _flow_var(params.flow_w, params.flow_a, params.flow_b)
+        marginal_var = params.sigma.pow(2) * var_t + params.F.pow(2).sum(-1)  # [B, H, Nb]
+        s = marginal_var.clamp_min(EPS).sqrt()
         loadings = s.unsqueeze(-1) * unit_f
-        idio_var = s.pow(2) * unit_resid
+        idio_var = s.pow(2) * unit_resid / var_t
 
         if self.ric.mode == "hybrid":
             w = torch.sigmoid(self.hybrid_gate)
-            loadings = torch.cat([(1 - w).sqrt() * loadings, w.sqrt() * params.F], dim=-1)
+            if w.dim() == 1:
+                w = w[None, :, None]
+            loadings = torch.cat(
+                [
+                    (1 - w).sqrt().unsqueeze(-1) * loadings,
+                    w.sqrt().unsqueeze(-1) * params.F,
+                ],
+                dim=-1,
+            )
             idio_var = (1 - w) * idio_var + w * params.sigma.pow(2)
         return replace(params, sigma=idio_var.clamp_min(EPS).sqrt(), F=loadings)
 

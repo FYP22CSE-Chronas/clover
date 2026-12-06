@@ -187,3 +187,37 @@ class IdentityMixer(nn.Module):
     def forward(self, h: Tensor) -> Tensor:
         """[B, Na+Nb, C] -> [B, Nb, C]."""
         return h[:, -self.n_bottom :, :]
+
+
+@MIXERS.register("mlp_gnn_residual")
+class MLPGNNResidualMixer(nn.Module):
+    """CrossSeriesMixer plus a zero-initialized CrossSeriesGNNMixer residual."""
+
+    def __init__(
+        self,
+        n_hierarchy: int,
+        n_bottom: int,
+        channels: int,
+        hidden_size: int,
+        S: Tensor | np.ndarray,
+        scale_features: bool = True,
+    ) -> None:
+        super().__init__()
+        self.n_bottom = n_bottom
+        self.out_channels = channels
+        self.mlp = CrossSeriesMixer(n_hierarchy, n_bottom, channels, hidden_size)
+        self.gnn = CrossSeriesGNNMixer(
+            n_hierarchy,
+            n_bottom,
+            channels,
+            hidden_size,
+            S,
+            scale_features=scale_features,
+        )
+        self.gnn_alpha = nn.Parameter(torch.zeros(channels))
+
+    def forward(self, h: Tensor, stats: ScaleStats | None = None) -> Tensor:
+        """[B, Na+Nb, C] -> [B, Nb, C]."""
+        base_out = self.mlp(h)
+        gnn_delta = self.gnn(h, stats) - h[:, -self.n_bottom :, :]
+        return base_out + self.gnn_alpha * gnn_delta
