@@ -97,3 +97,110 @@ def scrps_by_level(
         mask[start:stop] = True
         out[level] = ratio(mask)
     return out
+
+
+# ---------------------------------------------------------------------------
+# Extended evaluation: point accuracy, calibration, sharpness and joint scores.
+# Every function takes `y_true` [n_series, T] and `samples` [n_series, T, N] in
+# raw units, the layout `RunResult` stores.
+# ---------------------------------------------------------------------------
+
+
+def seasonal_naive_scale(history: np.ndarray, season: int) -> np.ndarray:
+    """Per-series in-sample MAE of the seasonal-naive forecast; `history` [T, n_series].
+
+    This is MASE's denominator. Series whose history never changes get NaN and are
+    dropped by `mase`.
+    """
+    diffs = np.abs(history[season:] - history[:-season])
+    scale = diffs.mean(axis=0)
+    return np.where(scale > 0, scale, np.nan)
+
+
+def mase(y_true: np.ndarray, samples: np.ndarray, scale: np.ndarray) -> float:
+    """Mean absolute scaled error of the sample median, averaged over series."""
+    median = np.median(samples, axis=-1)
+    per_series = np.abs(y_true - median).mean(axis=1) / scale
+    return float(np.nanmean(per_series))
+
+
+def pinball(y_true: np.ndarray, samples: np.ndarray, q: float) -> float:
+    """Quantile loss at level `q`, scaled like sCRPS (sum / total |y|)."""
+    q_hat = np.quantile(samples, q, axis=-1)
+    delta = y_true - q_hat
+    loss = np.maximum(q * delta, (q - 1.0) * delta)
+    return float(loss.sum() / max(np.abs(y_true).sum(), 1e-12))
+
+
+def interval_metrics(
+    y_true: np.ndarray, samples: np.ndarray, level: float
+) -> dict[str, float]:
+    """Coverage, scaled width and scaled Winkler score of the central interval.
+
+    `level` is the nominal coverage, e.g. 0.8. Width and Winkler are divided by the
+    total |y| so datasets of different size compare.
+    """
+    alpha = 1.0 - level
+    lo = np.quantile(samples, alpha / 2, axis=-1)
+    hi = np.quantile(samples, 1 - alpha / 2, axis=-1)
+    inside = (y_true >= lo) & (y_true <= hi)
+    width = hi - lo
+    penalty = (2.0 / alpha) * (
+        np.maximum(lo - y_true, 0.0) + np.maximum(y_true - hi, 0.0)
+    )
+    mass = max(np.abs(y_true).sum(), 1e-12)
+    return {
+        "coverage": float(inside.mean()),
+        "width": float(width.sum() / mass),
+        "winkler": float((width + penalty).sum() / mass),
+    }
+
+
+def pit_values(y_true: np.ndarray, samples: np.ndarray) -> np.ndarray:
+    """Randomized PIT of every observation; uniform on [0, 1] when calibrated."""
+    below = (samples < y_true[..., None]).mean(axis=-1)
+    equal = (samples == y_true[..., None]).mean(axis=-1)
+    rng = np.random.default_rng(0)
+    return (below + rng.uniform(size=below.shape) * equal).ravel()
+
+
+def pit_deviation(y_true: np.ndarray, samples: np.ndarray, bins: int = 10) -> float:
+    """Mean absolute gap between the PIT histogram and the flat one (0 = calibrated)."""
+    pit = pit_values(y_true, samples)
+    hist, _ = np.histogram(pit, bins=bins, range=(0.0, 1.0))
+    freq = hist / max(hist.sum(), 1)
+    return float(np.abs(freq - 1.0 / bins).mean() * bins)
+
+
+def coherence_error(
+    y_samples: np.ndarray, S: np.ndarray
+) -> float:
+    """Max relative gap between each sample's aggregates and S @ its bottom level."""
+    n_bottom = S.shape[1]
+    bottom = y_samples[-n_bottom:]
+    implied = np.einsum("ij,jts->its", S, bottom)
+    gap = np.abs(implied - y_samples).max()
+    return float(gap / max(np.abs(y_samples).max(), 1e-12))
+
+
+def extended_metrics(
+    y_true: np.ndarray,
+    samples: np.ndarray,
+    history: np.ndarray,
+    season: int,
+    S: np.ndarray,
+) -> dict[str, float]:
+    """Every extended metric for one run, whole hierarchy pooled."""
+    out = {
+        "mase": mase(y_true, samples, seasonal_naive_scale(history, season)),
+        "pinball_10": pinball(y_true, samples, 0.1),
+        "pinball_50": pinball(y_true, samples, 0.5),
+        "pinball_90": pinball(y_true, samples, 0.9),
+        "pit_dev": pit_deviation(y_true, samples),
+        "coherence_err": coherence_error(samples, S),
+    }
+    for level in (0.5, 0.8, 0.95):
+        tag = int(round(level * 100))
+        for key, value in interval_metrics(y_true, samples, level).items():
+            out[f"{key}_{tag}"] = value
+    return out

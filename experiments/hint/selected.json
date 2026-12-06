@@ -6,5 +6,21 @@
     "val_scrps": 0.04677911698002659,
     "dsf_floor": 0.1,
     "dsf_val_scrps": 0.04739352310564244
+  },
+  "tourism_small": {
+    "input_size": 8,
+    "learning_rate": 0.001,
+    "reconciler": "BottomUp",
+    "val_scrps": 0.10080823419203519,
+    "dsf_floor": 0.1,
+    "dsf_val_scrps": 0.13102147712627532
+  },
+  "labour": {
+    "input_size": 48,
+    "learning_rate": 0.0005,
+    "reconciler": "MinTraceWLS",
+    "val_scrps": 0.006162443981060879,
+    "dsf_floor": 0.1,
+    "dsf_val_scrps": 0.006262801766140746
   }
 }

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+import time
 from dataclasses import replace
 
 import numpy as np
@@ -110,7 +111,9 @@ def run(
         warm_start_error_correction(model, train)
     trainer = Trainer(model, config.train, device=device, verbose=verbose)
     val = batcher(split.val)
+    started = time.perf_counter()
     history = trainer.fit(train, val, checkpoint_dir=checkpoint_dir)
+    train_seconds = time.perf_counter() - started
 
     test = batcher(split.test)
 
@@ -119,7 +122,9 @@ def run(
             m, test, config.eval.num_samples, config.eval, dataset.level_slices
         )
 
+    started = time.perf_counter()
     samples = sample(model)
+    infer_seconds = time.perf_counter() - started
     y_true = np.concatenate(
         [dataset.values[w.t : w.t + config.data.h] for w in split.test]
     ).T.astype(np.float64)
@@ -133,7 +138,7 @@ def run(
             quantile_step=config.eval.quantile_step,
         )
 
-    extras = {}
+    extras = {"train_seconds": train_seconds, "infer_seconds": infer_seconds}
     if trainer.snapshots:
         # The headline score pools the selected snapshots; the best-validation
         # model's own score and the pool of every snapshot are kept for comparison.
