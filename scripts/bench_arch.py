@@ -52,6 +52,11 @@ ARMS = {
     # replace only the temporal CNN; the mixer stays as configured (the MLP, or off
     # on labour). Named tf<d_model>x<layers>, 4 heads, feed-forward 2 * d_model.
     "cnn": [],
+    "tf16x1_cnn": [
+        "model.encoder=cnn_transformer",
+        "model.tf_d_model=16",
+        "model.tf_layers=1",
+    ],
     **{
         f"tf{d}x{n}": [
             "model.encoder=transformer",
@@ -79,9 +84,13 @@ FIRST_STAGE = ["labour", "traffic", "tourism_small", "wiki2"]
 # E4 uses the same origins; every arm runs on every dataset, and --arms/--roles pick
 # the selection step (candidates on dev) or the evaluation step (cnn vs chosen).
 E4_PLAN = {d: (["cnn", *TF_CANDIDATES], ev, dev) for d, (_, ev, dev) in PLAN.items()}
+E4_CNN_PLAN = {
+    d: (["cnn", "tf16x1", "tf16x1_cnn"], ev, dev) for d, (_, ev, dev) in PLAN.items()
+}
 EXPERIMENTS = {
     "gnn": (PLAN, "results/arch/runs.jsonl"),
     "e4": (E4_PLAN, "results/arch/e4.jsonl"),
+    "e4_cnn": (E4_CNN_PLAN, "results/arch/e4_cnn.jsonl"),
 }
 
 

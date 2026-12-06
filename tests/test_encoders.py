@@ -11,7 +11,12 @@ import torch
 
 from config import ModelConfig, ModelDims, load_config
 from contracts import WindowBatch
-from model.encoders import ENCODERS, DilatedConvEncoder, TransformerEncoder
+from model.encoders import (
+    ENCODERS,
+    CNNTransformerEncoder,
+    DilatedConvEncoder,
+    TransformerEncoder,
+)
 from model.network import CLOVER
 
 B, L, H, N = 2, 8, 4, 7
@@ -92,6 +97,46 @@ def test_clover_with_transformer_forward_and_gradients(S: np.ndarray) -> None:
     (params.mu.sum() + params.sigma.sum() + params.F.sum()).backward()
     missing = [n for n, p in model.named_parameters() if p.grad is None]
     assert not missing, f"no gradient reached {missing}"
+
+
+def test_cnn_transformer_matches_shape_and_starts_as_transformer(S: np.ndarray) -> None:
+    assert ENCODERS.get("cnn_transformer") is CNNTransformerEncoder
+    torch.manual_seed(0)
+    tf = TransformerEncoder(
+        in_channels=1, input_size=L, channels=6, d_model=16, n_layers=1, n_heads=4
+    )
+    torch.manual_seed(0)
+    hybrid = CNNTransformerEncoder(
+        in_channels=1, input_size=L, channels=6, d_model=16, n_layers=1, n_heads=4
+    )
+    y = torch.randn(B, S.shape[0], L)
+    with torch.no_grad():
+        torch.testing.assert_close(hybrid(y), tf(y))
+
+    model = CLOVER(
+        ModelConfig(
+            encoder="cnn_transformer",
+            tf_d_model=16,
+            tf_layers=1,
+            temp_conv_channels=6,
+            n_factors=3,
+        ),
+        ModelDims(h=H, input_size=L),
+        S,
+    )
+    params = model(
+        WindowBatch(
+            insample_y=torch.randn(B, L, S.shape[1]),
+            hist_exog=torch.randn(B, 2, L, S.shape[1]),
+        )
+    )
+    assert params.mu.shape == (B, H, S.shape[1])
+    (params.mu.sum() + params.sigma.sum() + params.F.sum()).backward()
+    # Second-step check: aux_readout starts at zero, so conv/pool_q receive nonzero
+    # gradients once aux_readout takes one optimizer step; readout/aux_readout must
+    # already have gradients at step 0.
+    assert model.encoder.aux_readout.weight.grad is not None
+    assert model.encoder.readout.weight.grad is not None
 
 
 def test_transformer_fields_leave_the_conv_encoder_alone(S: np.ndarray) -> None:
