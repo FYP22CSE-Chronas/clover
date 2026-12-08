@@ -1,0 +1,32 @@
+name: synth_neg
+
+data:
+  dir: experiments/ortho_clover/data/synth_neg
+  h: 12
+  input_size: 36
+  split: {strategy: last_h}
+  levels:
+    Total: [0, 1]
+    Group: [1, 5]
+    Bottom: [5, 21]
+
+features:
+  static: []
+  future:
+    - {type: month_dummies}
+
+model:
+  temp_conv_channels: 16
+  dilations: [1, 2, 4, 8]
+  cross_series_hidden: 0
+  future_encoder_dim: 12
+  horizon_specific_dim: 5
+  horizon_agnostic_dim: 10
+  n_factors: 8
+
+train:
+  learning_rate: 1.0e-3
+  max_steps: 1000
+  early_stop_patience: 4
+  val_check_steps: 50
+  val_mc_samples: 300
