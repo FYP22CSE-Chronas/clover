@@ -1,0 +1,16 @@
+\begin{tabular}{lrrrrrrrr}
+\toprule
+ & \multicolumn{2}{c}{Labour} & \multicolumn{2}{c}{Prison} & \multicolumn{2}{c}{Traffic} & \multicolumn{2}{c}{Synth-RIC} \\
+\cmidrule(lr){2-3} \cmidrule(lr){4-5} \cmidrule(lr){6-7} \cmidrule(lr){8-9}
+Variant & sCRPS & ES & sCRPS & ES & sCRPS & ES & sCRPS & ES \\
+\midrule
+CLOVER (Base) & 0.00765 & 0.316 & 0.0460 & 1.71 & 0.0224 & 1.59 & 0.00572 & 0.089 \\
++ DSF Only (no $Q$) & 0.00767 & 0.305 & 0.0434 & 1.67 & 0.0190 & 1.37 & 0.00536 & 0.088 \\
++ ES Only (no $Q$) & 0.00758 & 0.305 & 0.0461 & 1.71 & 0.0209 & 1.40 & 0.00554 & 0.086 \\
++ $Q$ Only ($\lambda=0$) & 0.00756 & 0.311 & \textbf{0.0417} & \textbf{1.55} & 0.0203 & 1.58 & \textbf{0.00518} & 0.084 \\
+ORCHID, $K_{\text{sub}}=0$ & 0.00724 & 0.305 & 0.0425 & 1.67 & 0.0224 & 1.47 & 0.00532 & 0.084 \\
+ORCHID, Level In & \textbf{0.00720} & \textbf{0.298} & 0.0426 & 1.66 & 0.0212 & 1.50 & 0.00527 & \textbf{0.084} \\
+ORCHID, w/o DSF (Gauss) & 0.00725 & 0.302 & 0.0426 & 1.66 & 0.0182 & 1.33 & 0.00530 & 0.084 \\
+\textbf{ORCHID (Full Sklar-DSF)} & 0.00735 & 0.302 & 0.0426 & 1.66 & \textbf{0.0162} & \textbf{1.15} & 0.00532 & 0.084 \\
+\bottomrule
+\end{tabular}
