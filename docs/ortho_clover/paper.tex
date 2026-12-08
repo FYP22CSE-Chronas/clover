@@ -1,0 +1,547 @@
+\documentclass[10pt,twocolumn]{article}
+
+\usepackage[margin=0.75in,columnsep=0.25in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{natbib}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=blue!55!black,citecolor=blue!55!black,urlcolor=blue!55!black]{hyperref}
+
+\setlength{\emergencystretch}{2em}
+\renewcommand{\topfraction}{0.90}
+\renewcommand{\dbltopfraction}{0.82}
+\renewcommand{\textfraction}{0.08}
+\renewcommand{\floatpagefraction}{0.80}
+\renewcommand{\dblfloatpagefraction}{0.80}
+\setlength{\textfloatsep}{7pt plus 2pt minus 2pt}
+\setlength{\dbltextfloatsep}{7pt plus 2pt minus 2pt}
+\setlength{\floatsep}{5pt plus 2pt minus 2pt}
+\setlength{\dblfloatsep}{5pt plus 2pt minus 2pt}
+\setlength{\abovecaptionskip}{3pt}
+\setlength{\belowcaptionskip}{1pt}
+\renewcommand{\arraystretch}{0.94}
+\linespread{0.98}
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}{Proposition}
+\newtheorem{corollary}{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}
+\theoremstyle{remark}
+\newtheorem{remark}{Remark}
+
+\newcommand{\Nb}{N_b}
+\newcommand{\Na}{N_a}
+\newcommand{\Smat}{\mathbf{S}}
+\newcommand{\Amat}{\mathbf{A}}
+\newcommand{\Qmat}{\mathbf{Q}}
+\newcommand{\Fmat}{\mathbf{F}}
+\newcommand{\Gmat}{\mathbf{G}}
+\newcommand{\Rmat}{\mathbf{R}}
+\newcommand{\Dmat}{\mathbf{D}}
+\newcommand{\Wmat}{\mathbf{W}}
+\newcommand{\Sig}{\boldsymbol{\Sigma}}
+\newcommand{\bvec}{\mathbf{b}}
+\newcommand{\yvec}{\mathbf{y}}
+\newcommand{\Real}{\mathbb{R}}
+\newcommand{\Sym}{\mathbb{S}}
+\newcommand{\Exp}{\mathbb{E}}
+\newcommand{\Var}{\mathrm{Var}}
+\newcommand{\Cov}{\mathrm{Cov}}
+\newcommand{\Corr}{\mathrm{Corr}}
+\newcommand{\tr}{\mathrm{tr}}
+\newcommand{\rank}{\mathrm{rank}}
+\newcommand{\diag}{\mathrm{diag}}
+\newcommand{\relu}{\mathrm{relu}}
+\newcommand{\kerop}{\ker}
+
+\title{\textbf{ORCHID: Breaking Spurious Dependence in Coherent Probabilistic Forecasting\\
+via Multi-Resolution Subspace Reparameterization}}
+
+\author{
+  Anonymous Authors \\
+  \small Under review for ICML
+}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Structural coherent neural forecasters guarantee linear aggregation constraints $\yvec_t = \Smat \bvec_t$ by sampling a bottom-level latent factor distribution, clipping to the non-negative orthant, aggregating through $\Smat$, and minimizing summed univariate CRPS across all hierarchy nodes. Yet across modern deep architectures---including CLOVER and HierE2E---these models systematically mislearn cross-series dependence: they predict positive correlation even between negatively correlated cointegrated siblings, severely over-disperse aggregates, and under-disperse bottom series. We prove \emph{two coupled theoretical causes}. First, summed hierarchical CRPS supervises only $\Na+\Nb$ marginal variances, leaving an exact covariance nullspace of dimension $\frac{\Nb(\Nb+1)}{2} - \rank((\Smat\Smat^\top)^{\odot 2})$---between \textbf{95.0\% and 99.96\%} of all off-diagonal covariances across nine public hierarchies---completely unidentifiable (Theorem~\ref{thm:identifiability}). Second, under shared $I(1)$ stochastic trends, any Lipschitz shared encoder over z-scored levels collapses co-trending factor loadings to cosine similarity $1 - O_p(L^{-1}) \to +1$, systematically filling the unidentifiable subspace with spurious positive correlation (Theorem~\ref{thm:alignment}). To resolve both mechanisms simultaneously \emph{without heuristics or dataset-specific gating}, we introduce \textbf{ORCHID} (\emph{Orthogonal Reparameterization of Coherent Hierarchical Innovation Dependence}), a standalone, backbone-agnostic dual-pathway Sklar copula--flow architecture. Pathway~1 learns non-Gaussian marginal distributions via an arbitrary forecasting backbone paired with an identity-initialized monotone Deep Sigmoid Flow ($+24$--$288$ shared parameters), while Pathway~2 constructs a scale-weighted multi-resolution orthonormal basis $\Qmat_{\tilde{\Smat}} = [\Qmat_0,\dots,\Qmat_{M-1},\Qmat_{\mathrm{con}}] \in O(\Nb)$ purely from $\Smat$ and training scales that decouples aggregate and compositional contrast subspaces with exact raw-unit zero-leakage (Proposition~\ref{prop:basis}). Driving the subspace copula spectrum from differenced mode innovations, composing monotone marginal transport (preserving exact rank correlations), and training end-to-end with a conditionally strictly proper composite objective (Theorem~\ref{thm:proper}) enables smooth, automatic switching between negative substitution and positive co-movement across arbitrary backbones. Across eight multi-seed rolling-origin benchmarks against six statistical and deep baselines, ORCHID achieves the \textbf{\#1 overall sCRPS average rank (3.25)} and \textbf{\#1 deep Energy Score rank (3.00)}, improves Energy Score on \textbf{7/8 datasets} and \textbf{59/75 paired runs} (including 5/5 wins on 555-series Tourism-Large, $-6.14\%$ on heavy-tailed Wiki2, and Holm-significant Variogram wins on Labour and Synthetic-RIC), and degrades zero datasets significantly after Holm correction.
+\end{abstract}
+
+% =======================================================================
+\section{Introduction}
+\label{sec:intro}
+
+Probabilistic forecasting over hierarchical and grouped time series underpins decision-making in energy systems, labor-market analysis, retail supply chains, and traffic management \citep{hyndman2011optimal,athanasopoulos2024review}. In these domains, predictions across $\Na+\Nb$ series must be both \emph{calibrated} under proper scoring rules and \emph{probabilistically coherent}: every sample path must satisfy the linear aggregation identities $\yvec_t = \Smat \bvec_t$ with $\bvec_t \in \Real_+^{\Nb}$ and $\Smat = [\Amat^\top, \mathbf{I}_{\Nb}]^\top$.
+
+Two paradigms enforce probabilistic coherence. Post-hoc reconciliation forecasts each series independently and projects means, covariances, or samples onto $\mathrm{Im}(\Smat)$ \citep{wickramasuriya2019optimal,taieb2017coherent,panagiotelis2023probabilistic}, decoupling representation learning from structural constraints. End-to-end coherent deep learning embeds coherence directly into training, via differentiable projection layers \citep{rangapuram2021endtoend}, top-down simplex decompositions \citep{das2023dirprop}, or \emph{structural reparameterization}---sampling a bottom-level neural factor model, clipping to $\Real_+^{\Nb}$, aggregating via $\Smat$, and directly minimizing summed hierarchical CRPS (HCRPS) \citep{olivares2024clover}.
+
+While structural reparameterization guarantees exact coherence by construction, a major statistical puzzle remains unresolved: coherent deep forecasters routinely fail to learn the true cross-series dependence structure. On cointegrated hierarchies such as Australian Labour---where full-time and part-time employment trade off inversely around a steady total ($\Corr \approx -0.45$)---both CLOVER ($+0.23$) and HierE2E ($+0.38$) predict positive correlation between siblings. Consequently, aggregate prediction intervals are grossly over-dispersed (95--100\% empirical coverage at nominal 80\%) while bottom-level intervals are under-dispersed (66--73\%). Even on large seasonal hierarchies such as Traffic ($\Nb=200$), joint multivariate scores expose substantial miscalibration. Crucially, modifying the predictive mean via vector error-correction skips fails to close this gap because the pathology lives in the \emph{cross-series covariance}, not the predictive location.
+
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=0.80\textwidth]{figures/fig0_orchid_architecture.pdf}
+  \caption{\textbf{Overview.} \textbf{(a)} Standard structural coherent forecasters suffer two coupled failures: shared level encoders collapse co-trending factor loadings toward $+1$ (Theorem~\ref{thm:alignment}), while summed HCRPS leaves 95.0\%--99.96\% of off-diagonal covariances unidentifiable (Theorem~\ref{thm:identifiability}). \textbf{(b)} \textbf{ORCHID} is a Sklar-decomposed dual-pathway copula--flow architecture pairing backbone-agnostic Deep Sigmoid Flow marginals (Pathway~1) with a multi-resolution orthogonal subspace copula (Pathway~2, Proposition~\ref{prop:basis}), trained end-to-end under a conditionally strictly proper objective (Theorem~\ref{thm:proper}).}
+  \label{fig:arch}
+\end{figure*}
+
+In this paper, we establish the exact mathematical origin of this dependence failure across the entire class of structural coherent factor forecasters and introduce \textbf{ORCHID}, a general dual-pathway framework that resolves it cleanly (Figure~\ref{fig:arch}).
+
+\paragraph{Contributions.}
+\begin{enumerate}\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}\setlength{\topsep}{2pt}
+  \item \textbf{Exact covariance non-identifiability (Theorem~\ref{thm:identifiability}).} We prove that summed HCRPS observes the bottom covariance $\Sig$ exclusively through the linear operator $[\mathcal{A}_{\Smat}(\Sig)]_j = s_j^\top \Sig s_j$, whose exact rank is $\rank((\Smat\Smat^\top)^{\odot 2})$. Across nine public benchmarks, \textbf{95.0\%--99.96\%} of off-diagonal covariances lie strictly inside $\kerop(\mathcal{A}_{\Smat})$, yielding opposite-sign correlation equivalence classes with zero population HCRPS gradient.
+  \item \textbf{Neural Granger--Newbold alignment (Theorem~\ref{thm:alignment}).} We prove that under shared $I(1)$ stochastic trends, any Lipschitz shared encoder operating on z-scored level windows collapses co-trending factor loadings to $\cos(\Fmat_i,\Fmat_j) \ge 1 - O_p(L^{-1}) \to +1$, systematically populating Theorem~\ref{thm:identifiability}'s nullspace with spurious positive correlation.
+  \item \textbf{The ORCHID framework (Proposition~\ref{prop:basis} \& Theorem~\ref{thm:proper}).} We propose a backbone-agnostic Sklar copula--flow architecture separating non-Gaussian marginal forecasting (identity-initialized Deep Sigmoid Flow, Pathway~1) from multi-resolution copula synthesis inside a \emph{scale-weighted orthonormal hierarchy basis} $\Qmat_{\tilde{\Smat}} \in O(\Nb)$ (Pathway~2). Driving subspace scales and cross-mode factors from differenced mode innovations guarantees exact raw-unit zero-leakage, preserves exact rank correlations through monotone marginal transport, switches smoothly between negative and positive dependence without heuristic gating, and achieves conditional strict propriety under a composite HCRPS + Energy objective.
+  \item \textbf{Extensive rolling-origin validation.} Across eight multi-seed benchmarks, an eight-arm mechanism ablation isolating both pathways, backbone-agnostic verification (convolutional and MLP encoders), a parameter-matched control, a three-regime synthetic suite, and six baselines (\textsc{AutoETS-BU}, \textsc{MinT-Shrink}, \textsc{PermBU}, \textsc{HierE2E}, \textsc{CLOVER}, and non-parametric \textsc{EmpCorr}), ORCHID achieves the \textbf{\#1 overall sCRPS average rank (3.25)} and \textbf{\#1 deep Energy rank (3.00)}, improves Energy Score on \textbf{7/8 datasets} (5/5 wins on 555-series \textsc{Tourism-L}, $-6.14\%$ on \textsc{Wiki2}, $-4.11\%$ on \textsc{Tourism-S}), scales to 676-series sparse \textsc{Police}, and degrades zero datasets significantly after Holm correction.
+\end{enumerate}
+
+% =======================================================================
+\section{Coherent Probabilistic Forecasting Setup}
+\label{sec:background}
+
+Let $\bvec_t \in \Real_+^{\Nb}$ denote $\Nb$ bottom-level series and $\mathbf{a}_t = \Amat \bvec_t \in \Real_+^{\Na}$ denote $\Na$ aggregates defined by $\Amat \in \{0,1\}^{\Na \times \Nb}$. The complete hierarchy $\yvec_t = \Smat \bvec_t$ with $\Smat = [\Amat^\top, \mathbf{I}_{\Nb}]^\top$ resides in the coherent cone $\mathcal{C}_{\Smat} = \{\Smat \bvec : \bvec \in \Real_+^{\Nb}\}$. A predictive distribution $P$ over $\Real_+^{\Na+\Nb}$ is \emph{probabilistically coherent} if $\mathrm{supp}(P) \subseteq \mathcal{C}_{\Smat}$ \citep{panagiotelis2023probabilistic}.
+
+Structural coherent neural forecasters \citep{olivares2024clover} map normalized history windows $\tilde{\mathbf{B}}_{\mathrm{in}} \in \Real^{L \times \Nb}$ and covariates to bottom-level factor parameters $(\mu_h, \sigma_h, \Fmat_h)$ for each horizon $h \in \{1,\dots,H\}$ ($\mu_h, \sigma_h \in \Real^{\Nb}$, $\Fmat_h \in \Real^{\Nb \times K}$). After affine denormalization to raw units, $N$ coherent trajectories are generated by reparameterized sampling:
+\begin{equation}
+  \hat{\bvec}_h^{(n)} = \mu_h + \sigma_h \odot z_h^{(n)} + \Fmat_h \varepsilon_h^{(n)},
+  \qquad \hat{\yvec}_h^{(n)} = \Smat\,\relu(\hat{\bvec}_h^{(n)}),
+  \label{eq:structural}
+\end{equation}
+with $z_h^{(n)} \sim \mathcal{N}(\mathbf{0}, \mathbf{I}_{\Nb})$, $\varepsilon_h^{(n)} \sim \mathcal{N}(\mathbf{0}, \mathbf{I}_K)$, and trained end-to-end by minimizing the summed hierarchical CRPS:
+\begin{equation}
+  \mathcal{L}_{\mathrm{HCRPS}}(P, \yvec) = \sum_{j=1}^{\Na+\Nb} \mathrm{CRPS}(P_j, y_j),
+  \label{eq:hcrps}
+\end{equation}
+where $P_j = (s_j^\top)_\# P_b$ is the marginal forecast distribution of node $j$. Before clipping, the implied bottom covariance is $\Sig_h = \diag(\sigma_h^2) + \Fmat_h \Fmat_h^\top$, which determines every aggregate variance via $\Var(s_j^\top \hat{\bvec}_h) = s_j^\top \Sig_h s_j$.
+
+% =======================================================================
+\section{Why Structural Coherent Forecasters Mislearn Dependence}
+\label{sec:theory}
+
+We now show that combining \eqref{eq:structural} with \eqref{eq:hcrps} creates two mutually reinforcing failure modes for \emph{any} neural encoder backbone. Complete proofs are given in Appendix~\ref{app:proofs}.
+
+\subsection{Covariance Non-Identifiability of Summed HCRPS}
+
+Define the \emph{hierarchy variance-sensing operator} $\mathcal{A}_{\Smat} : \Sym^{\Nb} \to \Real^{\Na+\Nb}$ by $[\mathcal{A}_{\Smat}(\Sig)]_j = s_j^\top \Sig s_j = \langle s_j s_j^\top, \Sig \rangle_F$, where $s_j^\top$ is the $j$-th row of $\Smat$.
+
+\begin{theorem}[Covariance Non-Identifiability of Summed HCRPS]
+\label{thm:identifiability}
+Let $P = \mathcal{N}(\mu, \Sig)$ and $Q = \mathcal{N}(\mu^*, \Sig^*)$ be bottom-level Gaussian distributions in the unclipped positive regime (i.e., up to exponentially small $O(\exp(-\min_i \mu_i^2/(2\Sigma_{ii})))$ $\relu$-clipping tail mass when $\mu_i \gg \sqrt{\Sigma_{ii}}$). Then:
+\begin{enumerate}
+  \item \textbf{Exact sensing rank.} The population risk $\Exp_{\yvec \sim \Smat_\# Q}[\mathcal{L}_{\mathrm{HCRPS}}(\Smat_\# P, \yvec)]$ depends on $\Sig$ solely through $\mathcal{A}_{\Smat}(\Sig)$, whose exact rank equals that of the Hadamard-squared Gram matrix:
+  \begin{equation}
+    \rank(\mathcal{A}_{\Smat}) = \rank\!\big((\Smat \Smat^\top)^{\odot 2}\big) \le \Na + \Nb.
+    \label{eq:hadamard_rank}
+  \end{equation}
+  Hence $\dim(\kerop(\mathcal{A}_{\Smat})) = \frac{\Nb(\Nb+1)}{2} - \rank((\Smat\Smat^\top)^{\odot 2}) \ge \frac{\Nb(\Nb-1)}{2} - \Na$.
+  \item \textbf{Improperness and sign-flip equivalence.} Whenever $\Na < \frac{\Nb(\Nb-1)}{2}$, $\mathcal{L}_{\mathrm{HCRPS}}$ is proper but \emph{not strictly proper} on $\mathcal{P}(\mathcal{C}_{\Smat})$. Moreover, for any hierarchy containing a parent with $\ge 3$ children or two distinct parents each with $\ge 2$ children, there exist strictly positive-definite $\Sig_1 \neq \Sig_2$ with \emph{opposite-sign off-diagonal correlations} such that $\Sig_1 - \Sig_2 \in \kerop(\mathcal{A}_{\Smat})$, yielding identical population $\mathcal{L}_{\mathrm{HCRPS}}$ and zero gradient along $\Sig_1 - \Sig_2$.
+\end{enumerate}
+\end{theorem}
+
+Table~\ref{tab:identifiability} evaluates \eqref{eq:hadamard_rank} across nine standard hierarchies: \textbf{94.96\% to 99.96\%} of all off-diagonal covariance degrees of freedom lie strictly in $\kerop(\mathcal{A}_{\Smat})$. On grouped hierarchies (\textsc{Tourism-L}, \textsc{Wiki2}, \textsc{Police}), aggregate rows are even quadratically redundant ($\rank(\mathcal{A}_{\Smat}) - \Nb < \Na$), making \eqref{eq:hadamard_rank} strictly tighter than $\frac{\Nb(\Nb-1)}{2}-\Na$.
+
+\begin{table}[t]
+\centering
+\caption{Exact Theorem~\ref{thm:identifiability} covariance identifiability audit via \eqref{eq:hadamard_rank} across nine public hierarchies. Over 94.9\% of off-diagonal covariances are invisible to summed HCRPS on every benchmark.}
+\label{tab:identifiability}
+\resizebox{\columnwidth}{!}{\input{tables/table1_identifiability.tex}}
+\end{table}
+
+\subsection{Neural Granger--Newbold Loading Alignment}
+
+Theorem~\ref{thm:identifiability} shows why HCRPS cannot pin down pairwise correlations; Theorem~\ref{thm:alignment} explains why neural factor heads systematically bias them \emph{positive}, reproducing the spurious-regression phenomenon of \citet{granger1974spurious} inside a covariance head.
+
+\begin{theorem}[Spurious Factor Loading Alignment]
+\label{thm:alignment}
+Suppose bottom series $b_{i,t} = \gamma_i w_t + u_{i,t}$ ($\gamma_i > 0$) share an $I(1)$ stochastic trend $w_t = \sum_{s=1}^t \eta_s$ ($\Exp[\eta_s]=0$, $\Var(\eta_s)=\sigma_w^2 > 0$, finite fourth moment) plus stationary $I(0)$ innovations $u_{i,t}$ with arbitrary (possibly strictly negative) innovation correlation $\Corr(\Delta u_{i,t}, \Delta u_{j,t}) < 0$. Let $\tilde{\bvec}_i \in \Real^L$ denote the per-window z-scored level vector over length $L$, and suppose factor loadings $\Fmat_i = f_\theta(\tilde{\bvec}_i) \in \Real^K$ are emitted by a $C_f$-Lipschitz shared map (in RMS norm $\|\cdot\|_{\mathrm{rms}} = L^{-1/2}\|\cdot\|_2$) with $\|f_\theta(\tilde{\mathbf{w}})\|_2 \ge c > 0$. Then as $L \to \infty$:
+\begin{align}
+  \|\tilde{\bvec}_i - \tilde{\bvec}_j\|_{\mathrm{rms}} &= O_p(L^{-1/2})
+  \;\Longrightarrow\; \nonumber\\
+  \cos(\Fmat_i, \Fmat_j) &\ge 1 - \frac{C_f^2}{2c^2}\|\tilde{\bvec}_i - \tilde{\bvec}_j\|_{\mathrm{rms}}^2 \nonumber\\
+  &= 1 - O_p(L^{-1}) \xrightarrow{p} +1.
+  \label{eq:cosine_collapse}
+\end{align}
+Conversely, for any contrast $q \in \kerop(\Amat)$ orthogonal to $\boldsymbol{\gamma}$ (or under first differencing $\Delta(q^\top \bvec_t)$ for general $\boldsymbol{\gamma}$), the $O(L)$ common-trend variance is annihilated or reduced to $O(1)$, eliminating alignment collapse.
+\end{theorem}
+
+Together, Theorems~\ref{thm:identifiability} and~\ref{thm:alignment} explain why mean-space error-correction skips fail, why even adding a multivariate scoring rule to a bottom-basis level encoder (\textsc{+ ES Only} in Section~\ref{sec:experiments}) stays stuck at positive sibling correlations, and why \emph{both} subspace decoupling and strictly proper multivariate training are required.
+
+% =======================================================================
+\section{The ORCHID Framework}
+\label{sec:method}
+
+We introduce \textbf{ORCHID}, a standalone dual-pathway probabilistic architecture that resolves Theorems~\ref{thm:identifiability} and~\ref{thm:alignment} without heuristics or dataset-specific gating (Figure~\ref{fig:arch}(b)).
+
+\subsection{Pathway 1: Backbone-Agnostic Marginal Flow Forecaster}
+
+ORCHID uses Sklar's decomposition to decouple \emph{marginal distribution forecasting} from \emph{cross-series dependence modeling}. Pathway~1 passes normalized window histories and static/future covariates through any sequence-to-sequence forecasting backbone (a shared dilated causal convolutional encoder with optional cross-series residual MLP and two-stage horizon decoder \citep{olivares2024clover}, or a pure MLP encoder in Section~\ref{sec:experiments}) to emit each bottom series' conditional location $\mu_{h,i}$ and total conditional marginal scale $\sigma_{h,i}^{\mathrm{tot}} > 0$. To capture skewness, heavy tails, and non-Gaussianity without small-sample overfitting, Pathway~1 pairs $(\mu_h, \sigma_h^{\mathrm{tot}})$ with an identity-initialized, shared per-horizon monotone \emph{Deep Sigmoid Flow} (DSF; \citealp{huang2018naf}):
+\begin{equation}
+  T_{\theta_h}(g) = \mathrm{logit}\!\left(\sum_{k=1}^{K_{\mathrm{flow}}} w_{h,k}\,\mathrm{sigmoid}(a_{h,k} g + b_{h,k})\right),
+  \label{eq:dsf}
+\end{equation}
+with $\sum_k w_{h,k} = 1$, $a_{h,k} \ge a_{\min} > 0$ ($K_{\mathrm{flow}}=8$, adding only $3 H K_{\mathrm{flow}} = 24$--$288$ parameters). Initializing $a_{h,k}{=}1$ and $b_{h,k}{=}0$ yields $T_{\theta_h}(g) = g$ identically at step~0, so Pathway~1 smoothly departs from Gaussianity only where data exhibit non-Gaussian tails or skewness.
+
+\subsection{Pathway 2: Multi-Resolution Orthogonal Dependence}
+
+\paragraph{Scale-Weighted Orthogonal Hierarchy Basis.} Let $\mathbf{s}_{\mathrm{tr}} \in \Real_+^{\Nb}$ denote the training-split mean absolute scale of each bottom series (computed strictly on training rows, zero leakage) and $\Dmat_s = \diag(\mathbf{s}_{\mathrm{tr}})$. In standardized coordinates $\tilde{\bvec}_t = \Dmat_s^{-1}\bvec_t$, every series has $O(1)$ scale while raw-unit aggregation reads $\Amat \bvec_t = \tilde{\Amat}\tilde{\bvec}_t$ with $\tilde{\Amat} = \Amat \Dmat_s$.
+
+Partition the aggregate rows of $\tilde{\Amat}$ into $M$ levels $\tilde{\Amat}^{(0)}, \dots, \tilde{\Amat}^{(M-1)}$ ordered by decreasing mean row support size (coarsest aggregates first, so crossed levels in grouped hierarchies sit at their true granularity). Define nested row spaces $\mathcal{V}_\ell = \mathrm{row}([\tilde{\Amat}^{(0)\top}, \dots, \tilde{\Amat}^{(\ell)\top}]^\top)$ and orthogonal detail subspaces:
+\begin{align}
+  \mathcal{W}_0 &= \mathcal{V}_0, \qquad
+  \mathcal{W}_\ell = \mathcal{V}_\ell \cap \mathcal{V}_{\ell-1}^\perp \; (\ell = 1,\dots,M-1), \nonumber\\
+  \mathcal{W}_{\mathrm{con}} &= \kerop(\tilde{\Amat}) = \mathcal{V}_{M-1}^\perp.
+  \label{eq:subspaces}
+\end{align}
+Sequential thin SVD with two-pass modified Gram-Schmidt in float64 constructs orthonormal columns $\Qmat_{\tilde{\Smat}} = [\Qmat_0, \dots, \Qmat_{M-1}, \Qmat_{\mathrm{con}}] \in O(\Nb)$ once at initialization.
+
+\begin{proposition}[Zero-Leakage, Automatic Sign-Switching, and Marginal Preservation]
+\label{prop:basis}
+Let $\Qmat = \Qmat_{\tilde{\Smat}}$ be constructed via \eqref{eq:subspaces}. Synthesize unit-row-norm orthogonal copula factors from Pathway~2's subspace scales $d_h \in \Real_+^{\Nb}$ and cross-mode factors $\Gmat_h \in \Real^{\Nb \times K_{\mathrm{sub}}}$:
+\begin{align}
+  \tilde{\Fmat}_h &= \big[\Qmat\,\diag(d_h),\; \Qmat \Gmat_h\big] \in \Real^{\Nb \times (\Nb + K_{\mathrm{sub}})}, \nonumber\\
+  \Fmat_{h,i}^{\mathrm{unit}} &= \frac{\tilde{\Fmat}_{h,i}}{\|\tilde{\Fmat}_{h,i}\|_2},
+  \qquad \Rmat_h = \Fmat_h^{\mathrm{unit}}(\Fmat_h^{\mathrm{unit}})^\top.
+  \label{eq:ortho_factor}
+\end{align}
+Then for every tree or grouped hierarchy and every window:
+\begin{enumerate}
+  \item \textbf{Exact raw-unit zero-leakage.} For every aggregate level $\ell$ and finer detail block $\ell' > \ell$, $\Amat^{(\ell)} \Dmat_s \Qmat_{\ell'} = \mathbf{0}$; in particular, $\Amat \Dmat_s \Qmat_{\mathrm{con}} = \mathbf{0}$ identically (verified $\le 1.65 \times 10^{-14}$ across all datasets).
+  \item \textbf{Exact marginal \& rank-correlation preservation.} Every latent coordinate $g_{h,i} = \Fmat_{h,i}^{\mathrm{unit}}\tilde{\varepsilon}_h$ has exact unit variance ($\Var(g_{h,i}) = 1$), isolating cross-series scale ratios from correlation synthesis (eliminating large-to-small series variance pollution), while applying any strictly increasing marginal flow $T_{\theta_h}$ \eqref{eq:dsf} preserves exact Spearman/Kendall rank correlations of $\Rmat_h$ (and recovers exact $\Var(\hat{b}_{h,i}) = (\sigma_{h,i}^{\mathrm{tot}})^2$ when $T_{\theta_h} = \mathrm{id}$).
+  \item \textbf{Automatic sign switching.} For any balanced sibling pair $(i,j)$ under a parent, $(\Rmat_h)_{ij} \propto d_{\mathrm{par}}^2 - d_{\mathrm{con}}^2$: negative correlation emerges automatically when contrast energy dominates (substitution/cointegration), and positive correlation emerges when aggregate energy dominates (common shocks/seasonality), while $\Gmat_h$ captures cross-branch dependence.
+  \item \textbf{Strict expressivity generalization.} Setting $d_h = \sigma_h \mathbf{1}$ recovers $\sigma_h^2 \mathbf{I} + (\Qmat \Gmat_h)(\Qmat \Gmat_h)^\top$, spanning every rank-$K_{\mathrm{sub}}$ bottom-basis factor correlation structure.
+\end{enumerate}
+\end{proposition}
+
+\paragraph{Why scale-weighted correlation synthesis is essential.} An unweighted raw-unit covariance $\Qmat\,\diag(d_h^2)\,\Qmat^\top$ broadcasts the variance of dominant series (e.g., large states in Labour/Prison) through $q_0 = \Nb^{-1/2}\mathbf{1}$ onto 100$\times$ smaller series, inflating scale-normalized multivariate errors. Factorizing the \emph{correlation} in $\Qmat_{\tilde{\Smat}}$ via \eqref{eq:ortho_factor} eliminates scale pollution identically while keeping exact raw-unit zero-leakage.
+
+\paragraph{Innovation-Driven Mode Volatility Encoder.} To break Theorem~\ref{thm:alignment}, Pathway~2 projects standardized insample histories $\mathbf{U}_{\mathrm{in}} = \tilde{\mathbf{B}}_{\mathrm{in}} \Qmat$ and extracts first-differenced mode innovations $\Delta \mathbf{U}_{\mathrm{in}} \in \Real^{(L-1)\times \Nb}$. To suppress sampling noise on short windows (e.g., $L=8$ on Prison), we form an empirical-Bayes variance anchor shrinking each window's mode variance $\hat{v}_{\mathrm{win},m}$ toward the training-split mode variance $\bar{v}_{\mathrm{tr},m}$:
+\begin{align}
+  \sigma_{\mathrm{anc},m} &= \sqrt{w_L \hat{v}_{\mathrm{win},m} + (1 - w_L)\bar{v}_{\mathrm{tr},m}}, \nonumber\\
+  w_L &= \frac{L-1}{L-1+\kappa},
+  \label{eq:eb_anchor}
+\end{align}
+with universal $\kappa=8$. A lightweight shared 1D convolutional Mode Volatility Encoder (only $\sim 5.5\text{k}$ parameters) reads normalized $\Delta U_{\cdot,m}/\hat{\sigma}_{\mathrm{win},m}$ alongside three trend-invariant scalar summaries (log energy ratio $\log(\sigma_{\mathrm{anc},m}/\tau_m)$, recent-vs-full volatility ratio, lag-1 autocorrelation), learned level-depth embedding $e_{\ell(m)}$, horizon embedding $e_h$, and shared future covariates, emitting scale multipliers $d_{\mathrm{mult},h,m}$ (zero-initialized so $d_{h,m}=\sigma_{\mathrm{anc},m}$ at step~0) and cross-mode loadings $G_{\mathrm{mult},h,m}$ (near-zero initialized). A learned per-$(\text{depth}, \text{horizon})$ bias lets aggregate $I(1)$ modes grow with $h$ while stationary contrast modes remain bounded without external cointegration tests.
+
+\subsection{Coherent Sklar Sampling and Strictly Proper Training}
+
+Coherent sample paths are drawn by Sklar copula--flow synthesis: sample unit-variance correlated Gaussian latents $\mathbf{g}_h^{(n)} = \Fmat_h^{\mathrm{unit}}\tilde{\varepsilon}_h^{(n)}$ ($\tilde{\varepsilon}_h^{(n)} \sim \mathcal{N}(\mathbf{0}, \mathbf{I}_{\Nb+K_{\mathrm{sub}}})$), push each coordinate through Pathway~1's monotone Deep Sigmoid Flow $\hat{\bvec}_h^{(n)} = \mu_h + \sigma_h^{\mathrm{tot}} \odot T_{\theta_h}(\mathbf{g}_h^{(n)})$, and aggregate coherently via $\hat{\yvec}_h^{(n)} = \Smat\,\relu(\hat{\bvec}_h^{(n)})$. To close Theorem~\ref{thm:identifiability}'s covariance nullspace, ORCHID trains end-to-end with a composite objective pairing normalized HCRPS with a dimensionless scale-normalized Energy Score over clipped bottom draws:
+\begin{align}
+  \overline{\mathrm{ES}}_{s}(P_b, \bvec) = \frac{1}{\sqrt{\Nb}}
+  \Big(&\Exp\|\Dmat_s^{-1}(\hat{\bvec} - \bvec)\|_2 \nonumber\\
+  &- \tfrac{1}{2}\Exp\|\Dmat_s^{-1}(\hat{\bvec} - \hat{\bvec}')\|_2\Big),
+  \label{eq:es_q}
+\end{align}
+\begin{equation}
+  \mathcal{L}_{\mathrm{ORCHID}} = \mathcal{L}_{\mathrm{HCRPS}}^{\mathrm{norm}}(\yvec, \hat{\yvec})
+  + \lambda\,\overline{\mathrm{ES}}_{s}(\bvec, \relu(\hat{\bvec})).
+  \label{eq:ortho_loss}
+\end{equation}
+Because $\Qmat_{\tilde{\Smat}} \in O(\Nb)$ is orthogonal, $\|\Qmat_{\tilde{\Smat}}^\top \Dmat_s^{-1}(\hat{\bvec}-\bvec)\|_2 = \|\Dmat_s^{-1}(\hat{\bvec}-\bvec)\|_2$ identically: $\overline{\mathrm{ES}}_{s}$ weights every aggregate and contrast mode equally in standardized coordinates while remaining strictly invariant to the choice of orthonormal basis inside each subspace $\mathcal{W}_\ell$.
+
+\begin{theorem}[Conditional Strict Propriety of $\mathcal{L}_{\mathrm{ORCHID}}$]
+\label{thm:proper}
+For every $\lambda > 0$ and any positive diagonal $\Dmat_s$ measurable with respect to the past filtration $\mathcal{F}_t$, the map $\bvec \mapsto \Dmat_s^{-1}\bvec$ (equivalently $\Qmat_{\tilde{\Smat}}^\top \Dmat_s^{-1} \bvec$) is a linear bijection on $\Real^{\Nb}$. Hence $\overline{\mathrm{ES}}_{s}$ is conditionally strictly proper on $\mathcal{P}_1(\Real^{\Nb})$, and $\mathcal{L}_{\mathrm{ORCHID}}$ is strictly proper on $\mathcal{P}_1(\mathcal{C}_{\Smat})$, uniquely identifying the true joint bottom-level law and eliminating $\kerop(\mathcal{A}_{\Smat})$.
+\end{theorem}
+
+\paragraph{Complexity and Algorithm.} Computing $\Qmat$ takes $O(\Na \Nb^2)$ once ($<0.05$\,s for $\Nb=500$). Sampling via \eqref{eq:ortho_factor} costs $O(\Nb(\Nb+K_{\mathrm{sub}})N)$ per step (reducing to $O(\Nb \cdot \mathrm{depth}\cdot N)$ via sparse Tree-Haar transforms for massive trees $\Nb \gg 10^3$). On 555-series \textsc{Tourism-L} ($\Nb=304$), training wall-clock time is only $1.25\times$ CLOVER and $4$--$7\times$ faster than \textsc{AutoETS-MinT} and \textsc{HierE2E} on \textsc{Labour}/\textsc{Traffic} (Appendix Table~\ref{tab:runtime}). Algorithm~1 summarizes the complete ORCHID procedure.
+
+\begin{figure}[!t]
+\hrule height 0.8pt
+\vspace{2pt}
+\noindent\textbf{Algorithm 1:} ORCHID Basis Construction and Coherent Training
+\vspace{1.5pt}
+\hrule height 0.4pt
+\vspace{2pt}
+\footnotesize
+\noindent\textbf{Input:} Hierarchy $\Smat=[\Amat^\top,\mathbf{I}_{\Nb}]^\top$, training split $\mathbf{B}_{\mathrm{tr}}$, fixed $(\lambda{=}0.25, K_{\mathrm{sub}}{=}8, \kappa{=}8)$.\\[1.5pt]
+\noindent\textbf{Offline Initialization (once, strictly on training split):}
+\begin{enumerate}\setlength{\itemsep}{0.5pt}\setlength{\parskip}{0pt}\setlength{\topsep}{1pt}
+  \item Compute scales $\mathbf{s}_{\mathrm{tr}} = \max(\mathrm{mean}|\mathbf{B}_{\mathrm{tr}}|, \epsilon)$, $\Dmat_s = \diag(\mathbf{s}_{\mathrm{tr}})$, $\tilde{\Amat} = \Amat \Dmat_s$.
+  \item Order $\tilde{\Amat}$ levels by decreasing support; build $\Qmat_{\tilde{\Smat}} = [\Qmat_0,\dots,\Qmat_{M-1},\Qmat_{\mathrm{con}}] \in O(\Nb)$ via sequential thin SVD + 2-pass Gram--Schmidt \eqref{eq:subspaces}.
+  \item Compute training mode variances $\bar{v}_{\mathrm{tr}} = \Var(\Delta(\mathbf{B}_{\mathrm{tr}}\Dmat_s^{-1}\Qmat_{\tilde{\Smat}}))$.
+\end{enumerate}
+\noindent\textbf{Forward Pass and Training Step (per window batch):}
+\begin{enumerate}\setlength{\itemsep}{0.5pt}\setlength{\parskip}{0pt}\setlength{\topsep}{1pt}\setcounter{enumi}{3}
+  \item \emph{Pathway~1 (Marginal Flow):} Pass window + covariates through any sequence backbone $\to (\mu_h, \sigma_h^{\mathrm{tot}})$ and monotone DSF $T_{\theta_h}$ \eqref{eq:dsf}.
+  \item \emph{Pathway~2 (Subspace Copula):} Project $\mathbf{U}_{\mathrm{in}} = \tilde{\mathbf{B}}_{\mathrm{in}}\Qmat_{\tilde{\Smat}}$, difference $\Delta\mathbf{U}_{\mathrm{in}}$, form empirical-Bayes anchor $\sigma_{\mathrm{anc}}$ \eqref{eq:eb_anchor}, run Mode Volatility Encoder $\to (d_h, \Gmat_h)$.
+  \item Synthesize unit-row-norm copula factors $\Fmat_h^{\mathrm{unit}}$ via \eqref{eq:ortho_factor}.
+  \item Sample coherent paths $\mathbf{g}_h^{(n)} = \Fmat_h^{\mathrm{unit}}\tilde{\varepsilon}_h^{(n)}$, $\hat{\yvec}_h^{(n)} = \Smat\,\relu(\mu_h + \sigma_h^{\mathrm{tot}} \odot T_{\theta_h}(\mathbf{g}_h^{(n)}))$.
+  \item Update via $\nabla \mathcal{L}_{\mathrm{ORCHID}}$ \eqref{eq:ortho_loss}; early-stop on validation sCRPS.
+\end{enumerate}
+\vspace{1.5pt}
+\hrule height 0.8pt
+\end{figure}
+
+% =======================================================================
+\section{Experiments}
+\label{sec:experiments}
+
+\paragraph{Benchmarks and Rolling-Origin Protocol.} We evaluate across eight hierarchies covering cointegrated labor, grouped prison counts, retail, domestic tourism, highway traffic, heavy-tailed web traffic, and a known-dependence synthetic hierarchy: \textsc{Labour} ($k{=}4$ rolling origins, 48 test months), \textsc{AusRetail} ($k{=}4$), \textsc{Tourism-L} ($k{=}4$, $\Nb{=}304$, 555 series), \textsc{Wiki2} ($k{=}4$, $\Nb{=}150$), \textsc{Traffic} ($k{=}7$, $\Nb{=}200$), \textsc{Prison} ($k{=}1$, $T{=}48$), \textsc{Tourism-S} ($k{=}1$, $T{=}36$), and \textsc{Synthetic-RIC} (true $\rho_{\mathrm{sib}} = -0.67$), plus a three-regime synthetic suite and a 500-leaf sparse stress test (\textsc{Police}). Every neural run pins deterministic single-threaded kernels, uses 10 paired seeds on the 7 core benchmarks and 5 seeds on 555-series \textsc{Tourism-L}, and fixes universal hyperparameters ($\lambda = 0.25$, $K_{\mathrm{sub}} = 8$, $\kappa = 8$) across \emph{all} datasets (zero per-dataset tuning or gating). Early stopping monitors pure validation sCRPS identically for every neural model. Metrics include overall and per-level sCRPS, scale-normalized bottom Energy Score \citep{szekely2013energy}, Variogram Score \citep{scheuerer2015variogram}, per-level 80\% empirical coverage, predicted sibling correlation, and paired two-sided Wilcoxon tests with Holm-Bonferroni correction.
+
+\subsection{Visual Diagnosis, Learned Spectrum, and Three-Regime Proof}
+
+Figure~\ref{fig:heatmaps} visualizes correlation recovery on \textsc{Synthetic-RIC} and \textsc{Labour}: realized first-difference innovations exhibit crisp negative sibling stripes (blue off-diagonals), yet CLOVER paints almost every pair positive (red), whereas ORCHID recovers the exact negative sibling stripes automatically. Appendix Figure~\ref{fig:spectrum} further inspects the learned multi-resolution correlation spectrum $(Q_{\tilde{\Smat}}^\top R Q_{\tilde{\Smat}})_{mm}$ directly: on \textsc{Labour}, ORCHID matches the realized contrast-dominated spectrum ($\mathcal{W}_{\mathrm{con}} = 1.28 > \mathcal{W}_2 = 0.49$, vs.\ CLOVER's flattened $0.89$ vs.\ $0.79$), whereas on \textsc{Traffic} it automatically inverts to an aggregate-dominated spectrum ($\mathcal{W}_0 = 5.28 \gg \mathcal{W}_{\mathrm{con}} = 0.98$), confirming Proposition~\ref{prop:basis}'s automatic sign-switching mechanism.
+
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=0.64\textwidth]{figures/fig4_correlation_heatmaps.pdf}
+  \caption{Predicted vs.\ realized bottom-level innovation correlation matrices on \textsc{Synthetic-RIC} ($N_b=16$, top) and \textsc{Australian Labour} ($N_b=32$, bottom). Vanilla CLOVER suffers Theorem~\ref{thm:alignment}'s spurious positive alignment across nearly every pair, whereas ORCHID recovers the exact negative sibling substitution stripes automatically.}
+  \label{fig:heatmaps}
+\end{figure*}
+
+To verify automatic sign switching across opposing dependence structures under shared $I(1)$ trends, Appendix~\ref{app:extra} (Table~\ref{tab:synth3}) tests three 16-series regimes: negative pair substitution ($\rho=-0.65$), positive group shock ($\rho=+0.65$), and simultaneous negative substitution ($-0.45$) plus positive cross-branch coupling ($+0.45$). ORCHID outperforms CLOVER on both sCRPS ($-5.6\%$, $-1.2\%$, $-1.3\%$) and Energy Score across \emph{all three} regimes with zero gating, whereas \textsc{CLOVER+ES} fails to break spurious alignment on Regime~A, degrades Regime~B, and edges ORCHID only on Regime~C sCRPS while still trailing on Energy Score.
+
+\subsection{Mechanism Ablation, Backbone-Agnosticity, and Capacity Control}
+
+Table~\ref{tab:ablation} (visualized in Appendix Figure~\ref{fig:ident_ablation}) isolates each architectural component across both pathways on \textsc{Labour}, \textsc{Prison}, \textsc{Traffic}, and \textsc{Synthetic-RIC}:
+\begin{enumerate}\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}\setlength{\topsep}{2pt}
+  \item \textbf{Theorem~\ref{thm:alignment} (neither DSF nor ES alone breaks alignment):} Adding Deep Sigmoid Flow (\textsc{+ DSF Only}) or strictly proper Energy Score (\textsc{+ ES Only}) to a bottom-basis level encoder leaves sibling correlations trapped at the \emph{wrong positive sign} (\textsc{+ DSF Only}: $+0.216$ on \textsc{Labour}, $+0.425$ on \textsc{Prison}, $+0.249$ on \textsc{Synthetic-RIC}; \textsc{+ ES Only}: $+0.112$, $+0.398$, $+0.124$).
+  \item \textbf{Theorem~\ref{thm:identifiability} ($Q$ alone suffices on small trees but leaves wide nullspaces open):} On compact 2-child hierarchies (\textsc{Prison}, \textsc{Synthetic-RIC}), parent variances already constrain sibling pairs under HCRPS, so \textsc{+ $Q$ Only} ($\lambda{=}0$) already achieves strong sCRPS ($0.0417$, $0.00518$). By contrast, on wide \textsc{Traffic} (99.96\% nullspace), \textsc{+ $Q$ Only} leaves Energy ($1.59 \to 1.58$) flat, whereas combining Pathway~2 with strictly proper training (\textsc{ORCHID w/o DSF}) cuts sCRPS by $-18.9\%$ ($0.0182$) and Energy by $-16.4\%$ ($1.33$), and adding Pathway~1's shared DSF (\textbf{Full ORCHID}, $+24$ params) amplifies gains to \textbf{$-27.9\%$ sCRPS ($0.0162$)} and \textbf{$-27.5\%$ Energy ($1.15$)}.
+  \item \textbf{Cross-mode factors, differencing, DSF marginals, and matched capacity:} Dropping cross-mode factors ($K_{\mathrm{sub}}{=}0$) or replacing differenced mode inputs with levels degrades \textsc{Traffic} sCRPS from $0.0182$ to $0.0224$ and $0.0212$. Across all eight rolling benchmarks (Appendix Table~\ref{tab:gauss_dsf}), Pathway~1's shared DSF beats Gaussian ORCHID on Energy Score on \textbf{7/8 datasets} and on sCRPS on \textbf{5/8 datasets} with only $+24$--$288$ parameters ($+5.5$--$6.2\text{k}$ total overhead). A 5-seed parameter-matched \textsc{CLOVER} control widened above ORCHID's capacity remains trapped at positive sibling correlations ($+0.190$ / $+0.188$ / $+0.212$) and trails ORCHID on all three benchmarks (Appendix~\ref{app:extra}).
+  \item \textbf{Backbone-agnostic verification (MLP encoder):} Replacing Pathway~1's dilated convolutional encoder with a pure MLP encoder (3 seeds, Appendix Table~\ref{tab:mlp}) reproduces the exact same gains: vanilla MLP-factor models suffer spurious positive correlations ($+0.194$ on \textsc{Labour}, $+0.324$ on \textsc{Prison}, $+0.125$ on \textsc{Synthetic-RIC}), whereas \textbf{ORCHID-MLP} improves Energy and Variogram on \textbf{4/4 datasets}, cuts sCRPS on \textsc{Labour} ($-5.1\%$, 3/3), \textsc{Prison} ($-2.6\%$), and \textsc{Synthetic-RIC} ($-3.5\%$, 3/3), recovers exact sibling correlations ($-0.343$, $-0.025$, $-0.677$), and raises \textsc{Prison} bottom 80\% coverage by $+21.0$\,pp ($0.406 \to 0.616$).
+\end{enumerate}
+
+\begin{table*}[!t]
+\centering
+\caption{Eight-arm mechanism ablation (3 deterministic seeds, official split). Neither non-Gaussian marginals (\textsc{+ DSF Only}) nor Energy Score (\textsc{+ ES Only}) alone fixes spurious dependence; combining Pathway~1's shared DSF with Pathway~2's orthogonal subspace copula yields the strongest overall accuracy and dependence.}
+\label{tab:ablation}
+\scriptsize
+\input{tables/table2_ablation.tex}
+\end{table*}
+
+\subsection{Main SOTA Benchmark Across Eight Hierarchies}
+
+We compare ORCHID against six baselines under identical rolling-origin splits and evaluation metrics: three classical probabilistic reconciliation methods---\textsc{AutoETS-BU} \citep{hyndman2008ets}, \textsc{AutoETS-MinT} with Schäfer--Strimmer shrinkage \citep{wickramasuriya2019optimal,schafer2005shrinkage,panagiotelis2023probabilistic}, and \textsc{AutoETS-PermBU} empirical rank copula \citep{taieb2017coherent}---two published deep coherent architectures---\textsc{HierE2E} \citep{rangapuram2021endtoend} and \textsc{CLOVER} \citep{olivares2024clover}---and a strong non-parametric correlation-replacement baseline (\textsc{EmpCorr}), which replaces CLOVER's learned dependence with window-differenced sample correlations analytically shrunk toward a hierarchy-derived target.
+
+\begin{table*}[!t]
+\centering
+\caption{Main benchmark: \textbf{Overall sCRPS} (lower is better; \textbf{bold} = best, \underline{underline} = second). ORCHID achieves the \textbf{\#1 average rank (3.25)} across all seven statistical and deep coherent methods.}
+\label{tab:main_scrps}
+\footnotesize
+\resizebox{0.92\textwidth}{!}{\input{tables/main_scrps.tex}}
+\end{table*}
+
+\begin{table*}[!t]
+\centering
+\caption{Main benchmark: \textbf{Bottom-Level Energy Score} (lower is better; joint multivariate dependence). ORCHID achieves \textbf{\#1 among all deep models (3.00)}---improving over CLOVER (4.50) and EmpCorr (4.50) by $1.50$ full ranks and over HierE2E (5.88) by $2.88$ ranks---and beats \textsc{AutoETS-MinT} by $3.9\times$ on heavy-tailed \textsc{Wiki2}.}
+\label{tab:main_energy}
+\footnotesize
+\resizebox{0.92\textwidth}{!}{\input{tables/main_energy.tex}}
+\end{table*}
+
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=0.56\textwidth]{figures/fig2_multidataset_summary.pdf}
+  \caption{(a) Paired relative sCRPS and Energy Score improvement of ORCHID over CLOVER across all eight rolling/multi-seed benchmarks (negative = better). (b) Bottom-level 80\% empirical coverage moves sharply toward the nominal 80\% dashed line.}
+  \label{fig:summary}
+\end{figure*}
+
+Tables~\ref{tab:main_scrps}--\ref{tab:main_energy}, Figure~\ref{fig:summary}, and Appendix Table~\ref{tab:holm} establish four main findings:
+\begin{itemize}\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}\setlength{\topsep}{2pt}
+  \item \textbf{\#1 Overall sCRPS rank across all seven methods:} ORCHID achieves the best average rank (\textbf{3.25}), ahead of \textsc{EmpCorr} (3.38), \textsc{AutoETS-MinT} (3.62), \textsc{CLOVER} (3.75), \textsc{AutoETS-BU} (4.12), \textsc{AutoETS-PermBU} (4.25), and \textsc{HierE2E} (5.62), with Holm-significant wins on \textsc{Prison} ($-8.04\%$, $p_{\mathrm{Holm}}=0.0410$) and \textsc{Synthetic-RIC} ($-5.71\%$, $p_{\mathrm{Holm}}=0.0156$). Notably, \textsc{HierE2E} suffers spurious positive sibling correlation on \textsc{Labour} ($+0.381$) and scales poorly to 555-series \textsc{Tourism-L} ($0.351$ vs.\ $0.139$).
+  \item \textbf{Dominant joint dependence without gating:} On Energy Score, ORCHID improves \textbf{7/8 datasets} (and ties \textsc{Prison}: $1.629$ vs.\ $1.629$), winning \textbf{59/75 paired runs (78.7\%)} and raising average rank from $4.50$ (CLOVER and EmpCorr) and $5.88$ (HierE2E) to \textbf{3.00}. Where static \textsc{EmpCorr} severely degrades seasonal hierarchies (\textsc{Traffic} ES $1.761$ vs.\ $1.605$, $+9.7\%$; \textsc{AusRetail} $0.607$ vs.\ $0.583$, $+4.1\%$; \textsc{Tourism-L} $29.98$ vs.\ $28.58$), ORCHID improves heavy-tailed \textsc{Wiki2} ($237.2 \to 217.2$, $-6.14\%$ paired / $-9.29\%$ Variogram), \textsc{AusRetail} ($-4.44\%$, 8/10), \textsc{Tourism-S} ($2.105 \to 2.017$, \#1 overall, 9/10), and achieves Holm-significant Variogram wins on \textsc{Labour} ($-2.43\%$, $p_{\mathrm{Holm}}=0.0410$) and \textsc{Synthetic-RIC} ($-6.09\%$, $p_{\mathrm{Holm}}=0.0156$).
+  \item \textbf{Large-scale grouped hierarchy scalability:} On 555-series \textsc{Tourism-L} ($N_b=304$, $k=4$), ORCHID wins \textbf{5/5 seeds on Energy Score} ($30.18 \to 28.58$, $-5.29\%$, \#1 across all seven methods) and reduces Country-level sCRPS by $-9.7\%$ ($0.0642 \to 0.0580$).
+  \item \textbf{Bottom-level calibration and per-level spread recovery:} Figure~\ref{fig:summary}(b) shows ORCHID shifts bottom-level 80\% empirical coverage markedly closer to nominal 80\% on 6/8 benchmarks (\textsc{Labour}: $0.694 \to 0.773$; \textsc{Prison}: $0.548 \to 0.644$; \textsc{Synthetic-RIC}: $0.643 \to 0.742$; \textsc{Wiki2}: $0.750 \to 0.782$). Appendix Table~\ref{tab:per_level} confirms this across per-level sCRPS, Variogram Score, and Spread/RMSE ratios, snapping \textsc{Prison} Top Spread/RMSE from $1.55 \to 0.97$ ($-26.1\%$ Top sCRPS) and \textsc{Synthetic-RIC} from $1.96/0.76 \to 1.08/1.02$; multi-seed $\text{mean}\pm\text{std}$ error bars appear in Appendix Table~\ref{tab:sota_std}.
+\end{itemize}
+
+\vspace{-4pt}
+\subsection{Sensitivity to \texorpdfstring{$\lambda$}{lambda} and Sparse 500-Leaf Stress Test}
+
+Appendix Figure~\ref{fig:lambda} evaluates $\lambda \in \{0.0, 0.05, 0.10, 0.25\}$ across four benchmarks, confirming smooth insensitivity across a $5\times$ range without per-dataset tuning. On extreme sparse width---\textsc{Police} ($\Nb{=}500$, $676$ series, $79\%$ zeros, $T_{\mathrm{tr}}{=}274 < \Nb$, 3 seeds)---ORCHID scales cleanly ($1.5\times$ CLOVER time) with matched Energy ($33.97$ vs.\ $33.92$), lower Variogram ($131{,}761$ vs.\ $131{,}923$), and $+1.18\%$ sCRPS ($0.3524$ vs.\ $0.3483$) despite near-independent counts ($\Corr_{\mathrm{sib}} \approx 0.01$).
+
+% =======================================================================
+\vspace{-4pt}
+\section{Related Work}
+\label{sec:related}
+
+\paragraph{Probabilistic Forecast Reconciliation.} Classical reconciliation projects incoherent forecasts onto $\mathrm{Im}(\Smat)$ via oblique projections \citep{wickramasuriya2019optimal,panagiotelis2021geometric} and extends probabilistically via Bayesian conditioning \citep{corani2021bayes}, sample projection \citep{panagiotelis2023probabilistic}, rank copulas \citep{taieb2017coherent}, or conformal prediction \citep{principato2026conformal}. Post-hoc Gaussian reconciliation diverges on heavy-tailed series (\textsc{Wiki2}) and cannot condition covariance nonlinearly on covariates.
+
+\paragraph{End-to-End Coherent Neural Forecasting.} End-to-end deep methods enforce coherence via differentiable projection or optimal oblique projection layers \citep{rangapuram2021endtoend,tsiourvas2024optimal}, graph-based trainable pooling \citep{cini2024graph}, soft distributional consistency regularization \citep{kamarthi2023profhit}, regularized quantile coherence \citep{han2021sharq}, top-down simplex decompositions \citep{das2023dirprop}, normalizing-flow attention/transformer reconcilers \citep{wang2024neuralreconciler,wang2025frt}, Poisson/multivariate mixture networks \citep{olivares2023hint,olivares2024dpmn}, or bottom-level factor reparameterization \citep{olivares2024clover}. Low-rank Gaussian copulas \citep{salinas2019copula} model general multivariate series without aggregation constraints. None of these works analyze the covariance nullspace of summed HCRPS (Theorem~\ref{thm:identifiability}) or the level-encoder alignment collapse under shared stochastic trends (Theorem~\ref{thm:alignment}).
+
+\paragraph{Cointegration and Multivariate Scoring Rules.} Classical econometrics models shared $I(1)$ trends via error-correction representations \citep{engle1987cointegration,johansen1991estimation}; here we show cointegration manifests primarily as a \emph{dependence} pathology requiring strictly proper multivariate scores \citep{gneiting2007strictly,szekely2013energy,scheuerer2015variogram}.
+
+% =======================================================================
+\vspace{-4pt}
+\section{Limitations and Conclusion}
+\label{sec:conclusion}
+
+\paragraph{Limitations.} First, in rank-deficient regimes ($T_{\mathrm{tr}} < \Nb$: \textsc{Tourism-S} with $T_{\mathrm{tr}}=28 < 56$ and \textsc{Tourism-L} with $T_{\mathrm{tr}}=168 < 304$), the empirical mode prior $\bar{v}_{\mathrm{tr}}$ has rank $\le T_{\mathrm{tr}}-1$, under-dispersing Top Spread/RMSE ($0.60$--$0.68$) despite achieving \#1 Energy Score on both ($-4.11\%$ and $-5.29\%$) and $-9.7\%$ Top sCRPS on \textsc{Tourism-L}. Adding dimension-aware isotropic shrinkage ($\alpha_{\mathrm{iso}} = \Nb/(\Nb+T_{\mathrm{tr}})$) further lifts Top coverage by $+10$\,pp on short hierarchies. Second, ORCHID currently shares a single-layer DSF across series per horizon for parameter efficiency; exploring regularized multi-layer marginal flows and generalizing $\Qmat_{\tilde{\Smat}}$ to \emph{cross-temporal} coherence ($\Smat \mathbf{B} \mathbf{T}^\top$) are natural next steps.
+
+\paragraph{Conclusion.} We established two coupled causes of dependence failure in structural coherent forecasters---HCRPS covariance non-identifiability (95.0\%--99.96\% nullspace) and neural Granger--Newbold loading alignment---and introduced \textbf{ORCHID}, a backbone-agnostic Sklar copula--flow framework combining identity-initialized Deep Sigmoid Flow marginals, a scale-weighted orthogonal hierarchy copula, innovation-driven mode volatility encoding, and conditionally strictly proper composite training. ORCHID achieves the \#1 overall sCRPS rank across seven baselines and consistent joint-dependence gains without dataset-specific gating.
+
+\paragraph{Impact Statement.} This paper advances the mathematical foundations and probabilistic calibration of hierarchical time-series forecasting. Improved coherent uncertainty quantification can benefit resource allocation, grid management, public-health planning, and supply-chain operations, with no direct negative societal impacts anticipated beyond standard care in downstream decision-making.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+% =======================================================================
+\clearpage
+\appendix
+\onecolumn
+
+\section{Complete Proofs}
+\label{app:proofs}
+
+\begin{proof}[Proof of Theorem~\ref{thm:identifiability}]
+In the unclipped positive regime (up to exponentially small $O(\exp(-\min_i \mu_i^2/(2\Sigma_{ii})))$ $\relu$-clipping error when $\mu_i \gg \sqrt{\Sigma_{ii}}$), each marginal $P_j = (s_j^\top)_\# \mathcal{N}(\mu, \Sig) = \mathcal{N}(s_j^\top \mu, s_j^\top \Sig s_j)$ is uniquely parameterized by its mean $m_j = s_j^\top \mu$ and variance $v_j = s_j^\top \Sig s_j = \langle s_j s_j^\top, \Sig \rangle_F = [\mathcal{A}_{\Smat}(\Sig)]_j$. Hence $\Exp_{\yvec \sim \Smat_\# Q}[\mathcal{L}_{\mathrm{HCRPS}}(\Smat_\# P, \yvec)]$ depends on $\Sig$ exclusively through $\mathcal{A}_{\Smat}(\Sig)$.
+
+\emph{Part 1 (Exact Hadamard-square rank).} Let $\mathbf{M} \in \Real^{(\Na+\Nb)\times \Nb^2}$ have $j$-th row $\mathrm{vec}(s_j s_j^\top) = s_j \otimes s_j$. For any $\Sig \in \Sym^{\Nb}$, $[\mathcal{A}_{\Smat}(\Sig)]_j = (s_j \otimes s_j)^\top \mathrm{vec}(\Sig) = [\mathbf{M}\,\mathrm{vec}(\Sig)]_j$. Because every row of $\mathbf{M}$ lies in the symmetric tensor subspace $\mathrm{vec}(\Sym^{\Nb})$, $\mathcal{A}_{\Smat}|_{\Sym^{\Nb}}$ has the exact same rank as $\mathbf{M}$. Over $\Real$, $\rank(\mathbf{M}) = \rank(\mathbf{M}\mathbf{M}^\top)$, whose $(j,k)$-th entry is
+\[
+  (\mathbf{M}\mathbf{M}^\top)_{jk} = (s_j \otimes s_j)^\top (s_k \otimes s_k) = (s_j^\top s_k)^2 = \big[(\Smat \Smat^\top)^{\odot 2}\big]_{jk}.
+\]
+Thus $\rank(\mathcal{A}_{\Smat}) = \rank((\Smat\Smat^\top)^{\odot 2}) \le \Na+\Nb$. By rank-nullity on $\Sym^{\Nb}$ ($\dim \Sym^{\Nb} = \frac{\Nb(\Nb+1)}{2}$),
+\[
+  \dim(\kerop(\mathcal{A}_{\Smat})) = \frac{\Nb(\Nb+1)}{2} - \rank\!\big((\Smat\Smat^\top)^{\odot 2}\big)
+  \ge \frac{\Nb(\Nb+1)}{2} - (\Na + \Nb) = \frac{\Nb(\Nb-1)}{2} - \Na.
+\]
+
+\emph{Part 2 (Opposite-sign equivalence class).} If $\Na < \frac{\Nb(\Nb-1)}{2}$, then $\dim(\kerop(\mathcal{A}_{\Smat})) \ge 1$. Pick any nonzero $\boldsymbol{\Delta} \in \kerop(\mathcal{A}_{\Smat})$ and any $\Sig_0 \succ 0$; for sufficiently small $\delta > 0$, $\Sig_1 = \Sig_0 + \delta \boldsymbol{\Delta} \succ 0$ and $\Sig_2 = \Sig_0 - \delta \boldsymbol{\Delta} \succ 0$ satisfy $\mathcal{A}_{\Smat}(\Sig_1) = \mathcal{A}_{\Smat}(\Sig_2)$, giving identical population $\mathcal{L}_{\mathrm{HCRPS}}$ and zero directional derivative along $\boldsymbol{\Delta}$. Explicitly:
+\begin{itemize}
+  \item If a parent $p$ has $\ge 3$ children $\{i_1, i_2, i_3\}$ with no intermediate aggregates splitting them, set $\Delta_{i_1 i_2} = \Delta_{i_2 i_1} = +\delta$, $\Delta_{i_1 i_3} = \Delta_{i_3 i_1} = -\delta$, and $0$ elsewhere. Every row $s_j$ of $\Smat$ either contains all three children (contributing $2\delta - 2\delta = 0$) or at most one (contributing $0$). For $0 < \delta < 1/\sqrt{2}$, $\mathbf{I} \pm \boldsymbol{\Delta} \succ 0$ have opposite-sign correlations $\pm\delta$ on $(i_1, i_2)$.
+  \item If two distinct parents $p_A, p_B$ have children $\{i_1, i_2\}$ and $\{j_1, j_2\}$, set $\Delta_{i_1 j_1} = \Delta_{i_2 j_2} = +\delta$, $\Delta_{i_1 j_2} = \Delta_{i_2 j_1} = -\delta$ (symmetrized), and $0$ elsewhere. Any row $s_j$ containing both parents sums $2(\delta - \delta - \delta + \delta) = 0$; any row containing one parent or one leaf sees $0$. For $0 < \delta < 1/2$, $\mathbf{I} \pm \boldsymbol{\Delta} \succ 0$ have opposite-sign cousin correlations $\pm\delta$ and identical HCRPS across every node.
+\end{itemize}
+\end{proof}
+
+\begin{proof}[Proof of Theorem~\ref{thm:alignment}]
+Fix a window $t \in \{1,\dots,L\}$ and write $b_{i,t} = \gamma_i w_t + u_{i,t}$ with $\gamma_i > 0$. Let $\bar{w}_L = \frac{1}{L}\sum_{t=1}^L w_t$ and $s_{w,L}^2 = \frac{1}{L}\sum_{t=1}^L (w_t - \bar{w}_L)^2$. By Donsker's functional central limit theorem, $L^{-1} s_{w,L}^2 \xrightarrow{d} \sigma_w^2 \int_0^1 (B(r) - \int_0^1 B(s)\,ds)^2 dr > 0$ a.s., where $B$ is standard Brownian motion; hence $s_{w,L} = \Theta_p(L^{1/2})$. By stationarity of $u_{i,t}$, $s_{u_i,L} = \big(\frac{1}{L}\sum_{t=1}^L (u_{i,t}-\bar{u}_{i,L})^2\big)^{1/2} = O_p(1)$. Consequently, $s_{b_i,L} = \gamma_i s_{w,L}(1 + O_p(L^{-1/2}))$, and the z-scored vector $\tilde{\bvec}_i = (\bvec_i - \bar{b}_{i,L}\mathbf{1})/s_{b_i,L}$ satisfies
+\[
+  \|\tilde{\bvec}_i - \tilde{\mathbf{w}}\|_{\mathrm{rms}}
+  \le \frac{s_{u_i,L}}{\gamma_i s_{w,L}} + \left|\frac{\gamma_i s_{w,L}}{s_{b_i,L}} - 1\right| = O_p(L^{-1/2}).
+\]
+By the triangle inequality, $\|\tilde{\bvec}_i - \tilde{\bvec}_j\|_{\mathrm{rms}} = O_p(L^{-1/2})$. Since $f_\theta$ is $C_f$-Lipschitz in RMS norm and $\|f_\theta(\tilde{\mathbf{w}})\|_2 \ge c > 0$, letting $\Fmat_w = f_\theta(\tilde{\mathbf{w}})$ gives $\|\Fmat_i - \Fmat_w\|_2 = O_p(L^{-1/2})$ and likewise for $\Fmat_j$. Using $1 - \cos(a,b) = \frac{1}{2}\|\frac{a}{\|a\|} - \frac{b}{\|b\|}\|_2^2 \le \frac{\|a-b\|_2^2}{2\min(\|a\|,\|b\|)^2}$ yields
+\[
+  \cos(\Fmat_i, \Fmat_j) \ge 1 - \frac{C_f^2}{2c^2}\|\tilde{\bvec}_i - \tilde{\bvec}_j\|_{\mathrm{rms}}^2 (1 + o_p(1)) = 1 - O_p(L^{-1}) \xrightarrow{p} +1.
+\]
+Finally, for any contrast $q$ with $q^\top \boldsymbol{\gamma} = 0$, $q^\top \bvec_t = q^\top \mathbf{u}_t$ is purely $I(0)$, and for general $\boldsymbol{\gamma}$, $\Delta(q^\top \bvec_t) = (q^\top \boldsymbol{\gamma})\eta_t + q^\top \Delta \mathbf{u}_t$ has $O(1)$ stationary increments, eliminating common-trend dominance.
+\end{proof}
+
+\begin{proof}[Proof of Proposition~\ref{prop:basis}]
+\emph{(1) Zero-leakage.} By \eqref{eq:subspaces}, every column of $\Qmat_{\ell'}$ ($\ell' > \ell$) lies in $\mathcal{V}_{\ell'-1}^\perp \subseteq \mathcal{V}_\ell^\perp = (\mathrm{row}(\tilde{\Amat}^{(0:\ell)}))^\perp$. Hence $\tilde{\Amat}^{(\ell)} \Qmat_{\ell'} = \Amat^{(\ell)} \Dmat_s \Qmat_{\ell'} = \mathbf{0}$, and $\Amat \Dmat_s \Qmat_{\mathrm{con}} = \mathbf{0}$.
+
+\emph{(2) Exact marginal \& rank-correlation preservation.} Since $\Fmat_{h,i}^{\mathrm{unit}} = \tilde{\Fmat}_{h,i}/\|\tilde{\Fmat}_{h,i}\|_2$, the $i$-th diagonal of $\Rmat_h = \Fmat_h^{\mathrm{unit}}(\Fmat_h^{\mathrm{unit}})^\top$ is $\|\Fmat_{h,i}^{\mathrm{unit}}\|_2^2 = 1$, so $g_{h,i} \sim \mathcal{N}(0,1)$ regardless of cross-series scale ratios. Because $w_{h,k} > 0$, $\sum_k w_{h,k}=1$, and $a_{h,k} \ge a_{\min} > 0$, the Deep Sigmoid Flow $T_{\theta_h}$ \eqref{eq:dsf} is strictly increasing on $\Real$; hence applying $\hat{b}_{h,i} = \mu_{h,i} + \sigma_{h,i}^{\mathrm{tot}} T_{\theta_h}(g_{h,i})$ preserves every pairwise Spearman and Kendall rank correlation of $\Rmat_h$ identically, and recovers exact variance $(\sigma_{h,i}^{\mathrm{tot}})^2$ when $T_{\theta_h}=\mathrm{id}$.
+
+\emph{(3) Automatic sign switching.} For a balanced sibling pair $(i,j)$ spanned by $q_{\mathrm{par}} = \frac{1}{\sqrt{2}}(e_i + e_j)$ and $q_{\mathrm{con}} = \frac{1}{\sqrt{2}}(e_i - e_j)$ with $\Gmat_h = \mathbf{0}$, the $(i,j)$ block of $\Qmat\,\diag(d_h^2)\,\Qmat^\top$ is
+\[
+  \frac{1}{2}\begin{bmatrix} d_{\mathrm{par}}^2 + d_{\mathrm{con}}^2 & d_{\mathrm{par}}^2 - d_{\mathrm{con}}^2 \\ d_{\mathrm{par}}^2 - d_{\mathrm{con}}^2 & d_{\mathrm{par}}^2 + d_{\mathrm{con}}^2 \end{bmatrix},
+\]
+giving $\rho_{ij} = \frac{d_{\mathrm{par}}^2 - d_{\mathrm{con}}^2}{d_{\mathrm{par}}^2 + d_{\mathrm{con}}^2} \in (-1, 1)$, strictly negative when $d_{\mathrm{con}} > d_{\mathrm{par}}$ and strictly positive when $d_{\mathrm{par}} > d_{\mathrm{con}}$.
+
+\emph{(4) Expressivity.} Since $\Qmat \in O(\Nb)$, $\Qmat\Qmat^\top = \mathbf{I}_{\Nb}$ and $\Gmat \mapsto \Qmat \Gmat$ is a bijection on $\Real^{\Nb \times K_{\mathrm{sub}}}$. Setting $d_h = \sigma_h \mathbf{1}$ gives $\tilde{\Fmat}_h \tilde{\Fmat}_h^\top = \sigma_h^2 \mathbf{I}_{\Nb} + (\Qmat \Gmat_h)(\Qmat \Gmat_h)^\top$, spanning every rank-$K_{\mathrm{sub}}$ bottom-basis factor covariance.
+\end{proof}
+
+\begin{proof}[Proof of Theorem~\ref{thm:proper}]
+By \citet{gneiting2007strictly} and \citet{szekely2013energy}, the Euclidean Energy Score is strictly proper on $\mathcal{P}_1(\Real^{\Nb})$. Since $\mathbf{T} = \Dmat_s^{-1}$ (and equivalently $\Qmat_{\tilde{\Smat}}^\top \Dmat_s^{-1}$, as $\Qmat_{\tilde{\Smat}} \in O(\Nb)$ preserves Euclidean distances) satisfies $\det(\mathbf{T}) = \prod_{i=1}^{\Nb} s_{\mathrm{tr},i}^{-1} \neq 0$ and is $\mathcal{F}_t$-measurable, $P_b \mapsto \mathbf{T}_\# P_b$ is injective on $\mathcal{P}_1(\Real^{\Nb})$, so $\overline{\mathrm{ES}}_{s}(P_b, \bvec) = \Nb^{-1/2}\mathrm{ES}(\mathbf{T}_\# P_b, \mathbf{T}\bvec)$ is conditionally strictly proper on $\mathcal{P}_1(\Real^{\Nb})$. Because $\Smat$ has full column rank $\Nb$, $P_b \mapsto \Smat_\# P_b$ is a bijection between $\mathcal{P}_1(\Real_+^{\Nb})$ and $\mathcal{P}_1(\mathcal{C}_{\Smat})$. Thus $\mathcal{L}_{\mathrm{ORCHID}}$ is strictly proper on $\mathcal{P}_1(\mathcal{C}_{\Smat})$ for every $\lambda > 0$.
+\end{proof}
+
+\section{Additional Experimental Results}
+\label{app:extra}
+
+This appendix provides complete diagnostic, calibration, uncertainty, and computational tables complementing Section~\ref{sec:experiments}:
+\begin{itemize}
+  \item \textbf{Figure~\ref{fig:spectrum}} visualizes the learned multi-resolution correlation spectrum $(Q_{\tilde{\Smat}}^\top R Q_{\tilde{\Smat}})_{mm}$ on \textsc{Labour} vs.\ \textsc{Traffic}, confirming Proposition~\ref{prop:basis}'s automatic spectral inversion between substitution and common-shock regimes.
+  \item \textbf{Table~\ref{tab:per_level}} reports per-level sCRPS (Top \& Bottom), Spread/RMSE calibration ratios (ideal $=1.00$), and Variogram Score comparing CLOVER and ORCHID across all eight rolling/multi-seed benchmarks.
+  \item \textbf{Table~\ref{tab:sota_std}} reports full multi-seed $\text{mean}\pm\text{std}$ across all four stochastic neural methods (\textsc{HierE2E}, \textsc{CLOVER}, \textsc{EmpCorr}, \textsc{ORCHID}).
+  \item \textbf{Table~\ref{tab:runtime}} summarizes dataset dimensions, parameter counts ($+5.4$--$5.9\text{k}$ overhead), and CPU wall-clock training times across methods.
+  \item \textbf{Table~\ref{tab:synth3}} reports 5-seed results on the three-regime synthetic benchmark, \textbf{Table~\ref{tab:mlp}} verifies backbone-agnosticity with a pure MLP encoder for Pathway~1, and \textbf{Figure~\ref{fig:lambda}} plots sensitivity to $\lambda \in \{0, 0.05, 0.10, 0.25\}$.
+\end{itemize}
+In our parameter-matched control (\texttt{base\_matched}, 5 seeds), widening CLOVER's temporal conv channels ($+8$) and horizon-agnostic decoder ($+16$) increases parameter counts above ORCHID on \textsc{Labour} ($21.2\text{k}$), \textsc{Prison} ($87.3\text{k}$), and \textsc{Synthetic-RIC} ($14.9\text{k}$), yet \texttt{base\_matched} still predicts spurious positive sibling correlations ($+0.190$, $+0.188$, $+0.212$), under-dispersed bottom coverage ($0.708$, $0.469$, $0.637$), and worse sCRPS/Energy than ORCHID on all three ($0.00758$ vs.\ $0.00725$, $0.04467$ vs.\ $0.04287$, $0.00551$ vs.\ $0.00533$).
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.90\textwidth]{figures/fig1_identifiability_ablation.pdf}
+  \caption{(a) Exact Theorem~\ref{thm:identifiability} unidentified off-diagonal covariance share across nine public hierarchies. (b) Six-arm mechanism ablation on \textsc{Traffic} ($N_b=200$): every ORCHID component ($Q$, strictly proper ES, $K_{\mathrm{sub}}>0$, and differenced mode inputs) contributes decisively.}
+  \label{fig:ident_ablation}
+\end{figure}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.92\textwidth]{figures/fig5_learned_spectrum.pdf}
+  \caption{Learned multi-resolution correlation spectrum $(Q_{\tilde{\Smat}}^\top R Q_{\tilde{\Smat}})_{mm}$ (mean energy per mode; dashed line $=1.0$ for uncorrelated $R=\mathbf{I}$). \textbf{(a)} On cointegrated \textsc{Labour}, ORCHID matches the realized contrast-dominated spectrum ($\mathcal{W}_{\mathrm{con}}=1.28 > \mathcal{W}_2=0.49$), whereas CLOVER inflates parent variance ($\mathcal{W}_2=0.79$) and suppresses contrast ($\mathcal{W}_{\mathrm{con}}=0.89$). \textbf{(b)} On seasonal \textsc{Traffic}, ORCHID automatically inverts to an aggregate-dominated spectrum ($\mathcal{W}_0=5.28 \gg \mathcal{W}_{\mathrm{con}}=0.98$) while matching realized quarter-level energy ($0.54$ vs.\ $0.53$).}
+  \label{fig:spectrum}
+\end{figure}
+
+\begin{table}[ht]
+\centering
+\caption{Paired multi-seed significance of ORCHID vs.\ CLOVER across all eight benchmarks (Wilcoxon signed-rank with Holm-Bonferroni correction; $^{*}$ denotes $p_{\mathrm{Holm}} < 0.05$). Zero datasets degrade significantly on any metric.}
+\label{tab:holm}
+\small
+\input{tables/table3_holm_stats.tex}
+\end{table}
+
+\begin{table}[ht]
+\centering
+\caption{Direct rolling-origin ablation of Pathway~1's shared Deep Sigmoid Flow (\textsc{ORCHID w/o DSF (Gauss)} vs.\ \textsc{Full ORCHID (Sklar-DSF)}, 10 seeds on core 7 benchmarks, 5 seeds on \textsc{Tourism-L}). Adding only $+24$--$288$ shared DSF parameters improves Energy Score on \textbf{7/8} benchmarks and Overall sCRPS on \textbf{5/8} benchmarks.}
+\label{tab:gauss_dsf}
+\resizebox{\textwidth}{!}{\input{tables/table8_gauss_vs_dsf.tex}}
+\end{table}
+
+\begin{table}[ht]
+\centering
+\caption{Per-level sCRPS (Top \& Bottom), Spread/RMSE calibration ratio (ideal $=1.00$; bold = closer to $1.00$), and Variogram Score across all eight multi-seed rolling-origin benchmarks.}
+\label{tab:per_level}
+\small
+\input{tables/table5_per_level.tex}
+\end{table}
+
+\begin{table}[ht]
+\centering
+\caption{Multi-seed $\text{mean}\pm\text{std}$ across all four stochastic neural methods on Overall sCRPS and Bottom-Level Energy Score (10 seeds for CLOVER/ORCHID on core 7 benchmarks, 5 on \textsc{Tourism-L}; 5 seeds for \textsc{EmpCorr}; 3 seeds for \textsc{HierE2E}).}
+\label{tab:sota_std}
+\resizebox{\textwidth}{!}{\input{tables/table7_sota_std.tex}}
+\end{table}
+
+\begin{table}[ht]
+\centering
+\caption{Benchmark specifications ($T$ timestamps, window $L$, horizon $H$, bottom $N_b$, aggregate $N_a$), neural parameter counts (thousands), and mean single-threaded CPU wall-clock time per seed (seconds).}
+\label{tab:runtime}
+\resizebox{\textwidth}{!}{\input{tables/table6_datasets_runtime.tex}}
+\end{table}
+
+\begin{table}[ht]
+\centering
+\caption{Three-regime synthetic proof-of-concept (5 seeds, shared $I(1)$ trend). ORCHID outperforms CLOVER on both sCRPS and Energy Score across negative substitution, positive common-shock, and mixed cross-branch regimes with zero gating.}
+\label{tab:synth3}
+\resizebox{\textwidth}{!}{\input{tables/table4_synth3.tex}}
+\end{table}
+
+\begin{table}[ht]
+\centering
+\caption{Backbone-agnostic verification replacing Pathway~1's dilated convolutional encoder with a pure MLP encoder (3 deterministic seeds). ORCHID-MLP improves Energy and Variogram on 4/4 datasets, recovers exact negative sibling correlations, and fixes bottom under-dispersion identically.}
+\label{tab:mlp}
+\small
+\begin{tabular}{llrrrrrr}
+\toprule
+Dataset & Model (MLP Backbone) & Overall sCRPS & Energy & Variogram & SibCorr & Top Cov80 & Bot Cov80 \\
+\midrule
+Labour & CLOVER-MLP & 0.00790 & 0.3113 & 4.39 & $+0.194$ & 1.000 & 0.726 \\
+       & \textbf{ORCHID-MLP} & \textbf{0.00750} & \textbf{0.3084} & \textbf{4.36} & $\mathbf{-0.343}$ & 1.000 & \textbf{0.780} \\
+Prison & CLOVER-MLP & 0.04556 & 1.7513 & 41.45 & $+0.324$ & 0.833 & 0.406 \\
+       & \textbf{ORCHID-MLP} & \textbf{0.04439} & \textbf{1.6806} & \textbf{40.60} & $-0.025$ & \textbf{0.792} & \textbf{0.616} \\
+Synthetic-RIC & CLOVER-MLP & 0.00598 & 0.0957 & 0.81 & $+0.125$ & 0.889 & 0.618 \\
+              & \textbf{ORCHID-MLP} & \textbf{0.00577} & \textbf{0.0914} & \textbf{0.76} & $\mathbf{-0.677}$ & 0.660 & \textbf{0.727} \\
+Traffic & CLOVER-MLP & \textbf{0.02108} & 1.5937 & 366.73 & $+0.050$ & 1.000 & 0.853 \\
+        & \textbf{ORCHID-MLP} & 0.02334 & \textbf{1.5630} & \textbf{364.91} & $+0.057$ & 1.000 & 0.855 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.78\textwidth]{figures/fig3_lambda_sensitivity.pdf}
+  \caption{Sensitivity of ORCHID to the subspace energy weight $\lambda \in \{0, 0.05, 0.10, 0.25\}$ across four benchmarks (3 seeds).}
+  \label{fig:lambda}
+\end{figure}
+
+\section{Reproducibility and Implementation Details}
+\label{app:repro}
+
+\paragraph{Code, Tests, and Universal Hyperparameters.} All code, unit tests (23/23 passing, verifying basis orthogonality, zero-leakage $\le 1.65 \times 10^{-14}$, scale-heterogeneity invariance, Theorem~\ref{thm:identifiability} equivalence classes, strict separation under $\overline{\mathrm{ES}}_{s}$, and DSF identity initialization and coherence), dataset configs, and automated table/figure scripts are included in the anonymous supplementary archive. All neural runs pin \texttt{torch.set\_num\_threads(1)} and \texttt{torch.use\_deterministic\_algorithms(True)} inside every worker process. Universal ORCHID hyperparameters fixed across every benchmark: shared per-horizon DSF with $K_{\mathrm{flow}}=8$ and $a_{\min}=0.1$ (initialized at exact identity), $K_{\mathrm{sub}} = 8$, mode encoder hidden width $32$, depth/horizon embedding dimension $8$, empirical-Bayes prior $\kappa = 8.0$, scale multiplier floor $0.05$, and composite energy weight $\lambda = 0.25$.
+
+\paragraph{Baseline Configurations.} All baselines share identical rolling-origin splits, sample counts ($N=1{,}000$), non-negativity clipping, and evaluation code. \textsc{AutoETS-BU}, \textsc{AutoETS-MinT}, and \textsc{AutoETS-PermBU} fit automatic state-space ETS models (\texttt{statsforecast}) with dataset seasonal periods ($12$ monthly, $4$ quarterly, $7$ daily), reconciling via bottom-up summation, Schäfer--Strimmer shrunk MinT (\texttt{hierarchicalforecast}), or empirical rank-copula PermBU \citep{taieb2017coherent}. \textsc{HierE2E} \citep{rangapuram2021endtoend} trains an autoregressive DeepVAR RNN with a differentiable coherence projection layer for 25 epochs (25 batches/epoch, 64 loss samples, selecting best validation sCRPS across checkpoints, 3 seeds). \textsc{CLOVER} \citep{olivares2024clover} uses its official per-dataset backbone architecture and early stopping on validation sCRPS. \textsc{EmpCorr} preserves CLOVER's conditional marginals while replacing its factor correlation with analytically shrunk first-differenced window correlations (5 seeds).
+
+\end{document}
