@@ -23,7 +23,8 @@ class PiHSVPDSFClover(CloverWithErrorCorrection):
         ec_config: ECConfig | None = None,
         beta_init: Tensor | np.ndarray | None = None,
     ) -> None:
-        flow_model_config = replace(config, head="normalizing_flow")
+        head_name = config.head if config.head != "factor_model" else "normalizing_flow"
+        flow_model_config = replace(config, head=head_name)
         resolved_ec = ec_config or ECConfig.pi_hs_vp()
         super().__init__(
             flow_model_config,

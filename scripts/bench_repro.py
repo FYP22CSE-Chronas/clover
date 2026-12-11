@@ -67,17 +67,24 @@ PAPER_TABLE3: dict[str, dict[str, tuple[float, float]]] = {
 }
 
 
-def _run_one(job: tuple[str, int, str, str, list[str]]) -> dict:
-    dataset, seed, tag, model_kind, overrides = job
+def _run_one(job: tuple[str, int, str, str, list[str], int | None, float | None]) -> dict:
+    dataset, seed, tag, model_kind, overrides, ec_rank, ec_gate = job
     import torch
 
     torch.set_num_threads(1)
     start = time.time()
     if model_kind == "pi_hsvp_dsf":
+        from dataclasses import replace as dc_replace
+        from experiments.ec_clover.config import ECConfig
         from experiments.pi_hsvp_dsf.run import resolve_run_config, run as run_pi
 
+        ec = ECConfig.pi_hs_vp()
+        if ec_rank is not None:
+            ec = dc_replace(ec, rank=ec_rank)
+        if ec_gate is not None:
+            ec = dc_replace(ec, gate_init=ec_gate)
         config = resolve_run_config(dataset, objective="auto", overrides=overrides)
-        result = run_pi(config, seed=seed, device="cpu", verbose=False)
+        result = run_pi(config, ec_config=ec, seed=seed, device="cpu", verbose=False)
     else:
         from config import load_config
         from pipeline.runner import run
@@ -203,6 +210,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--tag", default="base")
     parser.add_argument("--model", choices=("base", "pi_hsvp_dsf"), default="base")
+    parser.add_argument("--ec-rank", type=int, default=None)
+    parser.add_argument("--ec-gate", type=float, default=None)
     parser.add_argument("--set", dest="overrides", action="append", default=[])
     parser.add_argument("--jsonl", default="results/repro/repro.jsonl")
     parser.add_argument("--report-only", action="store_true")
@@ -213,7 +222,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.report_only and not args.compare:
         done_keys = {(r["dataset"], r["seed"], r.get("tag", "base")) for r in records}
         jobs = [
-            (ds, seed, args.tag, args.model, args.overrides)
+            (ds, seed, args.tag, args.model, args.overrides, args.ec_rank, args.ec_gate)
             for ds in args.datasets
             for seed in range(args.seeds)
             if (ds, seed, args.tag) not in done_keys

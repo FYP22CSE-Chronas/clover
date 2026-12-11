@@ -188,6 +188,8 @@ class TrainConfig:
     error_correction_lr_mult: float = 1.0
     # Optional hybrid energy-score regularization added to the primary objective.
     energy_weight: float = 0.0
+    # Normalize target and samples per series before computing the hybrid energy term.
+    energy_normalize: bool = False
     # Use Latin hypercube stratified noise during training MC draws.
     train_stratified: bool = False
 

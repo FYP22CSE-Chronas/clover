@@ -196,10 +196,21 @@ class Trainer:
         else:
             raw = per.reshape(b, -1).sum(-1)
             if self.config.energy_weight > 0.0:
-                es = energy_score(target, samples, reduction="none")
-                raw = raw + self.config.energy_weight * math.sqrt(
-                    target.shape[1] * target.shape[2]
-                ) * es
+                if self.config.energy_normalize:
+                    s_scale = (
+                        target.abs().mean(dim=(0, 1), keepdim=True).detach().clamp_min(MASS_FLOOR)
+                    )
+                    es = energy_score(
+                        target / s_scale, samples / s_scale.unsqueeze(-1), reduction="none"
+                    )
+                    raw = raw + self.config.energy_weight * target.abs().sum(
+                        dim=(1, 2)
+                    ).detach() * es / math.sqrt(target.shape[1] * target.shape[2])
+                else:
+                    es = energy_score(target, samples, reduction="none")
+                    raw = raw + self.config.energy_weight * math.sqrt(
+                        target.shape[1] * target.shape[2]
+                    ) * es
             shares = raw
             if self.config.normalize_loss:
                 shares = raw / target.abs().sum().detach().clamp_min(MASS_FLOOR)
