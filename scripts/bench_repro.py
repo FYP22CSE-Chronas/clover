@@ -67,22 +67,29 @@ PAPER_TABLE3: dict[str, dict[str, tuple[float, float]]] = {
 }
 
 
-def _run_one(job: tuple[str, int, str, list[str]]) -> dict:
-    dataset, seed, tag, overrides = job
+def _run_one(job: tuple[str, int, str, str, list[str]]) -> dict:
+    dataset, seed, tag, model_kind, overrides = job
     import torch
 
     torch.set_num_threads(1)
-    from config import load_config
-    from pipeline.runner import run
-
     start = time.time()
-    config = load_config(dataset, overrides=overrides)
-    result = run(config, seed=seed, device="cpu", verbose=False)
+    if model_kind == "pi_hsvp_dsf":
+        from experiments.pi_hsvp_dsf.run import resolve_run_config, run as run_pi
+
+        config = resolve_run_config(dataset, objective="auto", overrides=overrides)
+        result = run_pi(config, seed=seed, device="cpu", verbose=False)
+    else:
+        from config import load_config
+        from pipeline.runner import run
+
+        config = load_config(dataset, overrides=overrides)
+        result = run(config, seed=seed, device="cpu", verbose=False)
     elapsed = time.time() - start
     return {
         "dataset": dataset,
         "seed": seed,
         "tag": tag,
+        "model": model_kind,
         "overrides": overrides,
         "scrps": result.scrps,
         "steps_run": result.history.steps_run,
@@ -195,6 +202,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--seeds", type=int, default=5)
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--tag", default="base")
+    parser.add_argument("--model", choices=("base", "pi_hsvp_dsf"), default="base")
     parser.add_argument("--set", dest="overrides", action="append", default=[])
     parser.add_argument("--jsonl", default="results/repro/repro.jsonl")
     parser.add_argument("--report-only", action="store_true")
@@ -205,7 +213,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.report_only and not args.compare:
         done_keys = {(r["dataset"], r["seed"], r.get("tag", "base")) for r in records}
         jobs = [
-            (ds, seed, args.tag, args.overrides)
+            (ds, seed, args.tag, args.model, args.overrides)
             for ds in args.datasets
             for seed in range(args.seeds)
             if (ds, seed, args.tag) not in done_keys

@@ -15,7 +15,7 @@ from contracts import Batcher, TrainingBatch
 from model.distribution import aggregate_targets, sample_coherent
 from model.network import CLOVER
 from model.normalization import denormalize_params
-from training.losses import LOSSES
+from training.losses import LOSSES, energy_score
 from training.sampling import WindowSampler, build_sampler
 
 MASS_FLOOR = 1e-8
@@ -183,7 +183,7 @@ class Trainer:
             params,
             self.model.S,
             num_samples,
-            clip=os.environ.get("CLOVER_NO_TRAIN_CLIP") != "1",
+            stratified=self.config.train_stratified,
         ).hierarchy
         target = aggregate_targets(self.model.S, batch.target_bottom)
         per = self.objective(target, samples, reduction="none")
@@ -195,6 +195,11 @@ class Trainer:
             shares = (per / mass).reshape(b, -1).sum(-1)
         else:
             raw = per.reshape(b, -1).sum(-1)
+            if self.config.energy_weight > 0.0:
+                es = energy_score(target, samples, reduction="none")
+                raw = raw + self.config.energy_weight * math.sqrt(
+                    target.shape[1] * target.shape[2]
+                ) * es
             shares = raw
             if self.config.normalize_loss:
                 shares = raw / target.abs().sum().detach().clamp_min(MASS_FLOOR)

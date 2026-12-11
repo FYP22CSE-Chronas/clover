@@ -186,6 +186,10 @@ class TrainConfig:
     # deviation per unit of equilibrium error at long horizons), which Adam at the
     # shared learning rate cannot do within one run.
     error_correction_lr_mult: float = 1.0
+    # Optional hybrid energy-score regularization added to the primary objective.
+    energy_weight: float = 0.0
+    # Use Latin hypercube stratified noise during training MC draws.
+    train_stratified: bool = False
 
     def __post_init__(self) -> None:
         if self.loss_weighting not in ("none", "per_series"):
