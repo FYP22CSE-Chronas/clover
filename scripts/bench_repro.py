@@ -56,6 +56,14 @@ PAPER_TABLE3: dict[str, dict[str, tuple[float, float]]] = {
         "Zone/Purpose": (0.1824, 0.0024),
         "Region/Purpose": (0.2591, 0.0050),
     },
+    "wiki2": {
+        "Overall": (0.2475, 0.0076),
+        "Total": (0.0823, 0.0161),
+        "Language": (0.1765, 0.0154),
+        "Language/Access": (0.2743, 0.0108),
+        "Language/Access/Agent": (0.2814, 0.0100),
+        "Article": (0.4231, 0.0127),
+    },
 }
 
 
