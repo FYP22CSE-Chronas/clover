@@ -77,6 +77,9 @@ class Trainer:
         self.device = torch.device(device)
         self.verbose = verbose
         self.objective = LOSSES.get(config.objective)
+        self.validation_objective = LOSSES.get(
+            config.validation_objective or config.objective
+        )
         self.optimizer = torch.optim.Adam(
             _param_groups(model, config),
             lr=config.learning_rate,
@@ -198,7 +201,7 @@ class Trainer:
 
     @torch.no_grad()
     def validation_scrps(self, val: Batcher, num_samples: int) -> float:
-        """Overall sCRPS across validation windows, accumulated as a ratio of sums."""
+        """Scaled validation objective across windows, accumulated as a ratio of sums."""
         self.model.eval()
         numerator = 0.0
         denominator = 0.0
@@ -207,7 +210,9 @@ class Trainer:
             params = denormalize_params(self.model(batch.windows), batch.scale)
             samples = sample_coherent(params, self.model.S, num_samples).hierarchy
             target = aggregate_targets(self.model.S, batch.target_bottom)
-            numerator += self.objective(target, samples, reduction="none").sum().item()
+            numerator += (
+                self.validation_objective(target, samples, reduction="none").sum().item()
+            )
             denominator += target.abs().sum().item()
         return numerator / max(denominator, MASS_FLOOR)
 
@@ -229,13 +234,15 @@ class Trainer:
     def pooled_validation_scrps(
         self, members: Sequence[list[tuple[Tensor, Tensor]]]
     ) -> float:
-        """Validation sCRPS of the equal-weight mixture of `validation_draws` sets."""
+        """Scaled validation objective of the equally weighted forecast mixture."""
         numerator = 0.0
         denominator = 0.0
         for window in zip(*members, strict=True):
             target = window[0][0]
             samples = torch.cat([s for _, s in window], dim=-1)
-            numerator += self.objective(target, samples, reduction="none").sum().item()
+            numerator += (
+                self.validation_objective(target, samples, reduction="none").sum().item()
+            )
             denominator += target.abs().sum().item()
         return numerator / max(denominator, MASS_FLOOR)
 
@@ -294,7 +301,9 @@ class Trainer:
         self.history.val_scrps.append((step, score))
         if self.verbose:
             lr = self.optimizer.param_groups[0]["lr"]
-            print(f"step {step:5d}  val_sCRPS={score:8.5f}  lr={lr:.1e}")
+            metric = self.config.validation_objective or self.config.objective
+            label = "sCRPS" if metric == "crps" else f"scaled_{metric}"
+            print(f"step {step:5d}  val_{label}={score:8.5f}  lr={lr:.1e}")
 
         if score < self.history.best_val - 1e-6:
             self.history.best_val = score

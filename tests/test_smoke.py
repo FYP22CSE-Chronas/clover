@@ -6,12 +6,13 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+import torch
 
-from config import FeatureSpec, load_config
+from config import FeatureSpec, TrainConfig, load_config
 from data import load, verify_coherence
 from pipeline.results import RunResult
 from pipeline.runner import ensemble_scrps, prepare, run
-from training.trainer import History
+from training.trainer import History, Trainer
 
 QUICK = {
     "max_steps": 6,
@@ -20,6 +21,16 @@ QUICK = {
     "val_mc_samples": 8,
     "checkpoint_every": 1000,
 }
+
+
+def test_checkpoint_selection_can_score_crps_for_energy_training(model) -> None:
+    config = TrainConfig(objective="energy", validation_objective="crps")
+    trainer = Trainer(model, config, verbose=False)
+    target = torch.ones(1, 1, 2)
+    draws = torch.zeros(1, 1, 2, 3)
+
+    assert trainer.objective(target, draws).item() == pytest.approx(2**0.5)
+    assert trainer.pooled_validation_scrps([[(target, draws)]]) == pytest.approx(1.0)
 
 
 def quick(dataset: str):

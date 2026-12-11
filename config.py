@@ -159,6 +159,8 @@ class TrainConfig:
     weight_decay: float = 0.0
     scaler: str = "standard"
     objective: str = "crps"
+    # None uses the training objective for checkpoint selection.
+    validation_objective: str | None = None
     loss_weighting: str = "none"
     normalize_loss: bool = True
     checkpoint_every: int = 100
