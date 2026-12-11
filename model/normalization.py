@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+import os
 from typing import Protocol
 
 import torch
@@ -44,7 +45,7 @@ def standard_scaler(insample: Tensor) -> ScaleStats:
     """Mean and standard deviation over the insample time axis."""
     return ScaleStats(
         loc=insample.mean(dim=1, keepdim=True),
-        scale=insample.std(dim=1, keepdim=True) + EPS,
+        scale=insample.std(dim=1, keepdim=True, unbiased=os.environ.get("CLOVER_POP_STD") != "1") + EPS,
     )
 
 

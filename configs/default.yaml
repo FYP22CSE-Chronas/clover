@@ -31,7 +31,7 @@ eval:
   estimator: quantile
   quantile_step: 0.01
   # Latin hypercube noise; supported by factor_model and normalizing_flow heads.
-  stratified: false
+  stratified: true
   # Adaptive budget: pilot, then top up until predicted sCRPS inflation <= tol.
   adaptive: false
   adaptive_pilot: 200

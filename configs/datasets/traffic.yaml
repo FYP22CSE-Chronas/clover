@@ -21,6 +21,7 @@ features:
     - {type: seasonal_naive_anchor, lags: [1, 7]}
 
 model:
+  head: normalizing_flow
   temp_conv_channels: 10
   dilations: [1, 7, 14, 28]
   cross_series_hidden: 200
@@ -33,6 +34,6 @@ model:
 train:
   learning_rate: 5.0e-3
   max_steps: 2000
-  early_stop_patience: 5
-  val_check_steps: 50
+  early_stop_patience: 20
+  val_check_steps: 100
   val_mc_samples: 200

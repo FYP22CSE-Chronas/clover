@@ -179,7 +179,12 @@ class Trainer:
         divided by its own target mass, a scale-free priority for adaptive sampling.
         """
         params = denormalize_params(self.model(batch.windows), batch.scale)
-        samples = sample_coherent(params, self.model.S, num_samples).hierarchy
+        samples = sample_coherent(
+            params,
+            self.model.S,
+            num_samples,
+            clip=os.environ.get("CLOVER_NO_TRAIN_CLIP") != "1",
+        ).hierarchy
         target = aggregate_targets(self.model.S, batch.target_bottom)
         per = self.objective(target, samples, reduction="none")
         b = target.shape[0]
@@ -205,7 +210,12 @@ class Trainer:
         for i in range(val.n_windows):
             batch = val.batch([i])
             params = denormalize_params(self.model(batch.windows), batch.scale)
-            samples = sample_coherent(params, self.model.S, num_samples).hierarchy
+            samples = sample_coherent(
+            params,
+            self.model.S,
+            num_samples,
+            clip=os.environ.get("CLOVER_NO_TRAIN_CLIP") != "1",
+        ).hierarchy
             target = aggregate_targets(self.model.S, batch.target_bottom)
             numerator += self.objective(target, samples, reduction="none").sum().item()
             denominator += target.abs().sum().item()
@@ -221,7 +231,12 @@ class Trainer:
         for i in range(val.n_windows):
             batch = val.batch([i])
             params = denormalize_params(self.model(batch.windows), batch.scale)
-            samples = sample_coherent(params, self.model.S, num_samples).hierarchy
+            samples = sample_coherent(
+            params,
+            self.model.S,
+            num_samples,
+            clip=os.environ.get("CLOVER_NO_TRAIN_CLIP") != "1",
+        ).hierarchy
             draws.append((aggregate_targets(self.model.S, batch.target_bottom), samples))
         return draws
 
