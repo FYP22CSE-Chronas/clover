@@ -7,6 +7,7 @@ import torch
 from config import ModelConfig, ModelDims, SplitConfig
 from contracts import ScaleStats, WindowBatch
 from data import build_features, build_split
+from model.distribution import _dsf_transform
 from model.mixers import MIXERS, CrossSeriesGNNMixer, hierarchy_edges
 from model.network import CLOVER
 from pipeline.batching import WindowBatcher
@@ -16,6 +17,22 @@ B, L, H = 2, 8, 4
 
 def _batch(n_bottom: int, **kwargs) -> WindowBatch:
     return WindowBatch(insample_y=torch.randn(B, L, n_bottom), **kwargs)
+
+
+def test_flow_can_start_near_identity_without_changing_factor_parameters(S) -> None:
+    dims = ModelDims(h=H, input_size=L)
+    batch = _batch(S.shape[-1])
+    torch.manual_seed(0)
+    ordinary = CLOVER(ModelConfig(head="normalizing_flow"), dims, S)(batch)
+    torch.manual_seed(0)
+    config = ModelConfig(head="normalizing_flow", flow_near_identity_init=True)
+    initialized = CLOVER(config, dims, S)(batch)
+    for name in ("mu", "sigma", "F"):
+        torch.testing.assert_close(getattr(initialized, name), getattr(ordinary, name))
+
+    z = torch.linspace(-3, 3, 61).expand(*ordinary.mu.shape, 61)
+    warp = _dsf_transform(z, initialized.flow_w, initialized.flow_a, initialized.flow_b)
+    assert (warp - z).abs().mean().item() < 0.03
 
 
 def test_forward_shapes(model: CLOVER) -> None:

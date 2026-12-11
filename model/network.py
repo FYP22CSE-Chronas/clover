@@ -102,6 +102,7 @@ class CLOVER(nn.Module):
             "sigma_eps": config.sigma_eps,
             "n_flow_components": config.n_flow_components,
             "a_floor": config.flow_a_floor,
+            "near_identity_init": config.flow_near_identity_init,
         }
         accepted = inspect.signature(head_factory).parameters
         self.head = head_factory(

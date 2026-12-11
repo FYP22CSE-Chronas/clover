@@ -135,6 +135,7 @@ class NormalizingFlowHead(nn.Module):
         sigma_eps: float = 1e-3,
         n_flow_components: int = 8,
         a_floor: float = 0.1,
+        near_identity_init: bool = False,
     ) -> None:
         super().__init__()
         if n_flow_components < 1:
@@ -145,6 +146,21 @@ class NormalizingFlowHead(nn.Module):
         self.n_flow_components = n_flow_components
         self.a_floor = a_floor
         self.proj = MLPBlock(in_dim, 2 + 3 * n_flow_components + n_factors)
+        if near_identity_init:
+            if not 0.0 <= a_floor < 1.0:
+                raise ValueError(
+                    "near-identity flow initialization requires 0 <= a_floor < 1"
+                )
+            k = n_flow_components
+            linear = self.proj.net[-1]
+            unit_slope = torch.tensor(1.0 - a_floor)
+            raw_slope = torch.expm1(unit_slope).log().item()
+            # Small distinct perturbations keep the sigmoid units trainable
+            # while starting the innovation close to a standard normal.
+            with torch.no_grad():
+                linear.weight[2 : 2 + 3 * k].mul_(0.05)
+                linear.bias[2 : 2 + 3 * k].mul_(0.05)
+                linear.bias[2 + k : 2 + 2 * k].add_(raw_slope)
 
     def forward(self, z: Tensor) -> FlowParams:
         """[B, Nb, H, D] -> mu/sigma [B, H, Nb], flow params/loadings [B, H, Nb, *]."""

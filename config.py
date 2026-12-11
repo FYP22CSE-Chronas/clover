@@ -61,6 +61,7 @@ class ModelConfig:
     # head keeps its own class default.
     n_flow_components: int = 8
     flow_a_floor: float = 0.1
+    flow_near_identity_init: bool = False
     # Adds `A_h @ x_T` to `mu` at every horizon, where `x_T` is the final step of each
     # history channel and `A` is a zero-initialized [H, Nb, X] table: the forecast
     # function of a VECM when the history channels are equilibrium errors. Requires at
