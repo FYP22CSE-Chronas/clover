@@ -30,6 +30,35 @@ python -m cli --dataset favorita --seeds 0 --threads 4
 never require editing a config file; a path naming no field is an error. Results go to
 `--out` (default `results/`): one CSV of mean/std per level, one JSON per seed.
 
+## Compare the Gaussian baseline with the original CLOVER paper
+
+```powershell
+New-Item -ItemType Directory -Force results
+curl.exe -fL https://nixtla-public.s3.amazonaws.com/datasetsforecast/OldTraffic.zip -o results/OldTraffic.zip
+python -m zipfile -e results/OldTraffic.zip results
+python scripts/reproduce_clover.py --datasets labour traffic tourism_small tourism_large wiki2 --traffic-dir results/OldTraffic
+```
+
+The benchmark trains five independent seeds, scores the final test window, and
+compares the overall mean with the published CLOVER (CRPS) mean and confidence
+interval.
+Per-level CSVs and per-seed JSONs go to `results/clover_table3`.
+[CLOVER v4, Table 3](https://arxiv.org/pdf/2307.09797v4#page=8)
+
+The benchmark uses raw summed CRPS for training, adds historical month indicators
+for Tourism-L, and uses the reported weekend and Saturday-proximity covariates for
+Traffic. The archived Traffic CSVs reproduce the 120/120/126 block sizes described
+in Appendix D. The archive contains 99 replayed days. Its December 31 test
+observation repeats the April 8 training observation across all 207 series.
+Omitting `--traffic-dir` uses the repository's cleaned 267-day series and its
+September 30 test observation. Use `--as-configured` to measure the existing model
+settings with the same seeds. The benchmark uses the Table 2
+12-month Labour horizon and the local seeds 0–4.
+[CLOVER v4, Table 2 and Appendix D](https://arxiv.org/pdf/2307.09797v4)
+
+To include Favorita, build its panel from the Kaggle training CSV as described in
+[the dataset guide](docs/datasets.md#favorita), then use `--datasets favorita`.
+
 ## Structure
 
 ```

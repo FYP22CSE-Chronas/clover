@@ -24,9 +24,15 @@ def quarter_dummies(dataset: HierarchicalDataset) -> FeatureBlock:
 
 
 @register_feature("month_dummies")
-def month_dummies(dataset: HierarchicalDataset) -> FeatureBlock:
-    """[T, 12] one-hot month of year."""
-    return _one_hot(dataset.dates.month.to_numpy() - 1, 12, "month")
+def month_dummies(dataset: HierarchicalDataset, historical: bool = False) -> FeatureBlock:
+    """One-hot month of year, optionally broadcast over bottom-series histories."""
+    block = _one_hot(dataset.dates.month.to_numpy() - 1, 12, "month")
+    if historical:
+        values = np.broadcast_to(
+            block.values[:, None, :], (dataset.n_steps, dataset.n_bottom, 12)
+        )
+        return FeatureBlock(kind="hist_series", values=values, names=block.names)
+    return block
 
 
 @register_feature("dayofweek_dummies")
