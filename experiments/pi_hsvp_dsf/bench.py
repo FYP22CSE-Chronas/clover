@@ -105,7 +105,7 @@ def summarize(out_dir: str, datasets: list[str], seeds: list[int]) -> str:
         "",
         "## Overall sCRPS Comparison (mean ± std across seeds)",
         "",
-        "| Dataset | Objective | Seeds | Baseline CLOVER | Pi-HSVP (Gaussian) | Pi-HSVP-DSF | vs Pi-HSVP | vs Baseline | Params | Avg Secs |",
+        "| Dataset | Objective | Seeds | Exp 04 baseline CLOVER | Exp 04 Gaussian Pi-HSVP | Pi-HSVP-DSF | vs Exp 04 Pi-HSVP | vs Exp 04 baseline | Params | Avg Secs |",
         "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
 

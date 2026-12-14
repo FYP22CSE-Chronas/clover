@@ -128,6 +128,7 @@ feature code.
 | `weekend_indicator` | future, shared | traffic, nyc_crashes, sl_covid_cases |
 | `saturday_proximity` | future, shared | traffic |
 | `seasonal_naive_anchor` | future, per-series | all but labour |
+| `weekday_mean_anchor` | future, per-series | Traffic weekday preset |
 | `grouped_static_dummies` | static | tourism_small, wiki2, prison, police |
 | `list_static_dummies` | static | nyc_crashes, sl_covid_cases, sl_dengue_cases, sl_tourism, world_mortality |
 | `identity_dummies` | static | traffic |
@@ -160,6 +161,14 @@ a large fabricated seasonal swing the earliest training windows would have to le
 ignore. The pipeline re-normalizes the anchor channels with each window's own
 `(loc, scale)`; the calendar channels are left untouched, which is why future channels
 are ordered shared-first, per-series-last.
+
+For one-step forecasts, `weekday_mean_anchor` averages each series over the last
+`k` observations matching the target weekday. This keeps Mondays aligned with
+Mondays even when the calendar skips a date. Each window uses available matches
+only. Before the first match it uses the preceding observation, with zero at row
+zero. The optional `residual_window` adds the mean forecast error of the weekday
+anchor over that many preceding observations. The pipeline rejects this feature
+for horizons longer than one step.
 
 **Anchor lags must be `>= h`.** A shorter lag feeds the model true future observations
 over the horizon. `check_anchor_lags` refuses it, which is why police uses lag 35

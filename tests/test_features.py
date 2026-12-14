@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
+import pandas as pd
 import pytest
 
 from config import FeatureSpec
@@ -67,6 +70,50 @@ def test_anchor_leakage_guard_rejects_short_lags() -> None:
 
 def test_anchor_leakage_guard_allows_lag_equal_to_h() -> None:
     check_anchor_lags([spec("seasonal_naive_anchor", lags=[4, 8])], h=4)
+
+
+def test_weekday_anchor_uses_past_matches_across_gaps(
+    dataset: HierarchicalDataset,
+) -> None:
+    # A missing Tuesday moves the next Monday to row 6 instead of row 7.
+    dates = pd.date_range("2024-01-01", periods=dataset.n_steps + 1).delete(1)
+    daily = replace(dataset, dates=dates)
+    future = [
+        spec("weekday_mean_anchor", windows=[1, 2]),
+        spec("weekday_mean_anchor", windows=[2], residual_window=3),
+        spec("weekday_mean_anchor", windows=[2], residual_window=1),
+    ]
+    anchor = build_features(daily, future=future).future_series
+    np.testing.assert_array_equal(anchor[1, :, 0], daily.bottom[0])
+    np.testing.assert_array_equal(anchor[6, :, 1], daily.bottom[0])
+    np.testing.assert_array_equal(anchor[13, :, 0], daily.bottom[6])
+    np.testing.assert_allclose(anchor[20, :, 1], daily.bottom[[6, 13]].mean(axis=0))
+    errors = daily.bottom[17:20] - anchor[17:20, :, 1]
+    np.testing.assert_allclose(anchor[20, :, 2], anchor[20, :, 1] + errors.mean(axis=0))
+    np.testing.assert_allclose(anchor[20, :, 3], anchor[20, :, 1] + errors[-1])
+
+    changed = daily.bottom.copy()
+    changed[20:] = 0
+    altered = build_features(replace(daily, bottom=changed), future=future)
+    np.testing.assert_array_equal(altered.future_series[:21], anchor[:21])
+
+
+def test_weekday_anchor_rejects_multi_step_horizons() -> None:
+    future = [spec("weekday_mean_anchor", windows=[4])]
+    check_anchor_lags(future, h=1)
+    with pytest.raises(ValueError, match="one-step"):
+        check_anchor_lags(future, h=2)
+
+
+@pytest.mark.parametrize(
+    "params",
+    [{"windows": []}, {"windows": [0]}, {"windows": [2], "residual_window": -1}],
+)
+def test_weekday_anchor_rejects_invalid_windows(
+    dataset: HierarchicalDataset, params: dict
+) -> None:
+    with pytest.raises(ValueError, match="integer"):
+        build_features(dataset, future=[spec("weekday_mean_anchor", **params)])
 
 
 def test_static_builder_rejected_in_the_future_section(

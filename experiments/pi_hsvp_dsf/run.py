@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 
 import numpy as np
 
@@ -15,19 +16,88 @@ from pipeline.runner import forecast_windows, prepare
 from training.metrics import scrps_by_level
 from training.trainer import Trainer, seed_everything
 
-# Match Exp 04's objective split: energy on longer/dense series, crps on short or
-# scale-heterogeneous series.
+# Dataset objectives selected on historical forecasts.
 DATASET_DEFAULT_OBJECTIVES: dict[str, str] = {
-    "traffic": "energy",
+    "traffic": "crps",
+    "wiki2": "crps",
     "prison": "energy",
     "sim_groups": "energy",
     "labour": "energy",
     "sim_labour": "energy",
     "aus_retail": "crps",
+    "nyc_crashes": "crps",
     "us_deaths": "crps",
     "tourism_small": "crps",
+    "tourism_large": "crps",
     "police": "crps",
 }
+
+# With 120 training observations, a 28-step lookback yields 92 training windows.
+# Extra lagged observations give the DSF head several weeks of seasonal context.
+TRAFFIC_DEFAULT_OVERRIDES = (
+    "data.input_size=28",
+    "model.dilations=[1, 7, 14]",
+    "model.cross_series_hidden=32",
+    "train.learning_rate=0.002",
+    "features.future=["
+    "{type: weekend_indicator}, {type: saturday_proximity}, {type: dayofweek_dummies}, "
+    "{type: seasonal_naive_anchor, lags: [1, 7, 14, 21, 28]}]",
+)
+
+# Traffic skips dates. The optional weekday preset matches by calendar and
+# adjusts the four-week anchor with the last observed weekday forecast error.
+TRAFFIC_WEEKDAY_OVERRIDES = (
+    "data.input_size=14",
+    "model.dilations=[1, 7]",
+    "model.cross_series_hidden=0",
+    "features.future=["
+    "{type: weekend_indicator}, {type: saturday_proximity}, {type: dayofweek_dummies}, "
+    "{type: seasonal_naive_anchor, lags: [1]}, "
+    "{type: weekday_mean_anchor, windows: [1, 2, 4, 8]}, "
+    "{type: weekday_mean_anchor, windows: [4], residual_window: 1}]",
+)
+
+# Monthly retail turnover has a strong annual cycle.  Exposing the calendar and
+# seasonal observations directly keeps the flexible DSF head from spending its
+# capacity rediscovering seasonality from the history encoder alone.
+AUS_RETAIL_DEFAULT_OVERRIDES = (
+    "features.future=[{type: month_dummies}, "
+    "{type: seasonal_naive_anchor, lags: [12, 24, 36]}]",
+    "train.train_stratified=true",
+)
+
+# ZIP crash counts are sparse and differ sharply in scale.  Mean-floor scaling
+# preserves relative count magnitudes without amplifying near-zero windows, while
+# stratified CRPS draws reduce Monte Carlo noise during training.
+NYC_CRASHES_DEFAULT_OVERRIDES = (
+    "train.scaler=mean_floor",
+    "train.train_stratified=true",
+)
+
+# Two full years supply the same month at both lags. Keep a uniform share
+# of training windows while favouring recent years in this monthly panel.
+TOURISM_LARGE_DEFAULT_OVERRIDES = (
+    "data.input_size=24",
+    "model.dilations=[1, 2, 3, 6]",
+    "model.cross_series_hidden=16",
+    "features.future=[{type: month_dummies}, "
+    "{type: seasonal_naive_anchor, lags: [12, 24]}]",
+    "train.train_stratified=true",
+    "train.window_sampler=recency",
+    "train.sampler_mix=0.85",
+    "train.sampler_beta=0.0",
+    "train.recency_halflife=0.15",
+)
+
+DATASET_DEFAULT_OVERRIDES = {
+    "aus_retail": AUS_RETAIL_DEFAULT_OVERRIDES,
+    "nyc_crashes": NYC_CRASHES_DEFAULT_OVERRIDES,
+    "traffic": TRAFFIC_DEFAULT_OVERRIDES,
+    "tourism_small": ("model.cross_series_hidden=0", "train.train_stratified=true"),
+    "tourism_large": TOURISM_LARGE_DEFAULT_OVERRIDES,
+}
+
+DEFAULT_SNAPSHOT_COUNTS = {"wiki2": 4, "tourism_small": 4, "tourism_large": 4}
 
 
 def default_objective(dataset: str) -> str:
@@ -42,7 +112,8 @@ def resolve_run_config(
     overrides: Sequence[str] = (),
 ) -> RunConfig:
     """Load `dataset` config with DSF head and resolved training objective."""
-    opts = list(overrides)
+    defaults = DATASET_DEFAULT_OVERRIDES.get(dataset, ())
+    opts = [*defaults, *overrides]
     if not any(o.startswith("model.head=") for o in opts):
         opts.insert(0, "model.head=normalizing_flow")
     if n_flow_components is not None and not any(
@@ -60,7 +131,21 @@ def resolve_run_config(
         raise ValueError(
             f"objective must be 'auto', 'energy' or 'crps', got {objective!r}"
         )
-    return load_config(dataset, overrides=opts)
+    config = load_config(dataset, overrides=opts)
+    snapshots = DEFAULT_SNAPSHOT_COUNTS.get(dataset)
+    if snapshots is None or config.train.max_steps < snapshots:
+        return config
+
+    # The trainer takes eval.num_samples draws per snapshot. Share the default
+    # forecast budget across cycles and respect explicit sampling schedules.
+    keys = {opt.partition("=")[0] for opt in overrides}
+    if "train.snapshot_count" in keys:
+        return config
+    train = replace(config.train, snapshot_count=snapshots)
+    evaluation = config.eval
+    if "eval.num_samples" not in keys:
+        evaluation = replace(evaluation, num_samples=evaluation.num_samples // snapshots)
+    return replace(config, train=train, eval=evaluation)
 
 
 def build_model(
