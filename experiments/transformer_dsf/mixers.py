@@ -9,7 +9,7 @@ import torch.nn.functional as F
 from torch import Tensor
 
 from contracts import ScaleStats
-from model.mixers import MIXERS
+from model.mixers import MIXERS, CrossSeriesMixer
 
 MAX_DEPTH_BUCKETS = 12
 MAX_LCA_BUCKETS = 6
@@ -308,3 +308,44 @@ class HierSelfTransformerMixer(HierReconcileTransformerMixer):
     def __init__(self, *args, **kwargs) -> None:
         kwargs["reconcile"] = False
         super().__init__(*args, **kwargs)
+
+
+@MIXERS.register("hybrid_hier_transformer")
+class HybridHierTransformerMixer(nn.Module):
+    """Combines CrossSeriesMixer (global series-specific coordination for upper
+    levels) with HierReconcileTransformerMixer (zero-init S-aware attention for
+    bottom-level refinement).
+    """
+
+    def __init__(
+        self,
+        n_hierarchy: int,
+        n_bottom: int,
+        channels: int,
+        hidden_size: int,
+        S: Tensor | np.ndarray,
+        **kwargs,
+    ) -> None:
+        super().__init__()
+        self.n_bottom = n_bottom
+        self.out_channels = channels
+        self.mlp_mixer = CrossSeriesMixer(
+            n_hierarchy=n_hierarchy,
+            n_bottom=n_bottom,
+            channels=channels,
+            hidden_size=hidden_size,
+        )
+        self.trans_mixer = HierReconcileTransformerMixer(
+            n_hierarchy=n_hierarchy,
+            n_bottom=n_bottom,
+            channels=channels,
+            hidden_size=hidden_size,
+            S=S,
+            **kwargs,
+        )
+
+    def forward(self, h: Tensor, stats: ScaleStats | None = None) -> Tensor:
+        residual = h[:, -self.n_bottom :, :]
+        mlp_out = self.mlp_mixer(h)
+        trans_out = self.trans_mixer(h, stats)
+        return mlp_out + (trans_out - residual)
