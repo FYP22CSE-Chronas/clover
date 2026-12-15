@@ -38,6 +38,13 @@ def test_standard_scaler_centres_and_scales() -> None:
     torch.testing.assert_close(z.std(1), torch.ones(B, N), atol=1e-3, rtol=0)
 
 
+def test_seasonal_standard_centres_last_year_and_scales_full_window() -> None:
+    x = torch.cat([torch.zeros(B, 12, N), torch.ones(B, 12, N) * 10.0], dim=1)
+    stats = window_stats(x, "seasonal_standard")
+    torch.testing.assert_close(stats.loc, torch.full((B, 1, N), 10.0))
+    torch.testing.assert_close(stats.scale, x.std(dim=1, keepdim=True) + 1e-6)
+
+
 def test_identity_scaler_is_a_noop() -> None:
     x = torch.randn(B, L, N)
     torch.testing.assert_close(normalize(x, window_stats(x, "identity")), x)

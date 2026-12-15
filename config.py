@@ -34,6 +34,7 @@ class ModelDims:
     n_stat_features: int = 0
     n_futr_features: int = 0
     n_hist_features: int = 0
+    n_futr_shared: int = 0
 
 
 @dataclass(frozen=True)
@@ -80,6 +81,12 @@ class ModelConfig:
     # Whether history channels also enter the temporal encoder. False routes them
     # only through the error-correction skip, isolating that term's contribution.
     hist_to_encoder: bool = True
+    # Reconstruct raw bottom series before aggregating through S, then standardize
+    # each aggregate series per window rather than summing bottom z-scores.
+    normalize_aggregates: bool = False
+    # Feed the historical [:L] slice of shared future covariates (e.g. calendar dummies)
+    # into the temporal encoder across all hierarchy nodes.
+    futr_shared_to_encoder: bool = False
     # The first `trend_factors` of the K factor loadings are projected onto the
     # orthogonal complement of the cointegrating vectors (in raw units, per window)
     # and scaled by `trend_growth` over the horizon: the common-trends representation

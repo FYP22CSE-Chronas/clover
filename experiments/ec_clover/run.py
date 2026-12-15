@@ -66,6 +66,8 @@ def build_model(
         input_size=config.data.input_size,
         n_stat_features=features.n_static,
         n_futr_features=features.n_future,
+        n_hist_features=features.n_hist,
+        n_futr_shared=features.n_future_shared,
     )
     return CloverWithErrorCorrection(
         config.model, dims, dataset.S, ec_config=ec_config, beta_init=beta_init

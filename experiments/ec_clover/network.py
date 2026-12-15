@@ -84,7 +84,7 @@ class CloverWithErrorCorrection(CLOVER):
                 f"insample_y has {n_bottom} series but S expects {self.n_bottom}"
             )
 
-        y_hier = torch.einsum("ij,bjl->bil", self.S, batch.insample_y.permute(0, 2, 1))
+        y_hier = self._hierarchy_history(batch)
         h_hist = self.mixer(self.encoder(y_hier, self._hist_channels(batch, b)))
         h_hist = self.fusion(h_hist, self.ec_branch(batch.insample_y, batch.scale))
 

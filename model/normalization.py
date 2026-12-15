@@ -49,6 +49,23 @@ def standard_scaler(insample: Tensor) -> ScaleStats:
     )
 
 
+@SCALERS.register("seasonal_standard")
+def seasonal_standard_scaler(insample: Tensor) -> ScaleStats:
+    """Centre on the most recent 12-step seasonal cycle; scale by full-window std.
+
+    On multi-year monthly windows with secular growth, centring on the whole lookback
+    anchors forecasts to a multi-year midpoint behind the horizon, whereas the last 12
+    months give a phase-balanced current annual mean while keeping the full window's
+    lower-variance dispersion estimate.
+    """
+    tail = insample[:, -12:, :] if insample.shape[1] >= 12 else insample
+    unbiased = os.environ.get("CLOVER_POP_STD") != "1"
+    return ScaleStats(
+        loc=tail.mean(dim=1, keepdim=True),
+        scale=insample.std(dim=1, keepdim=True, unbiased=unbiased) + EPS,
+    )
+
+
 @SCALERS.register("robust")
 def robust_scaler(insample: Tensor) -> ScaleStats:
     """Median and median absolute deviation over the insample time axis."""

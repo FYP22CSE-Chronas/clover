@@ -632,3 +632,54 @@ def test_gmm_head_gradients_reach_every_parameter(S: np.ndarray) -> None:
     (total + params.F.sum()).backward()
     missing = [n for n, p in model.named_parameters() if p.grad is None]
     assert not missing, f"no gradient reached {missing}"
+
+
+def test_normalize_aggregates_standardizes_raw_aggregates(S: np.ndarray) -> None:
+    n_bottom = S.shape[1]
+    n_agg = S.shape[0] - n_bottom
+    dims = ModelDims(h=H, input_size=L)
+    model = CLOVER(
+        ModelConfig(temp_conv_channels=6, n_factors=3, normalize_aggregates=True),
+        dims,
+        S,
+    )
+    raw_bot = torch.randn(B, L, n_bottom) * torch.tensor([1.0, 100.0, 5.0, 50.0]) + 20.0
+    stats = ScaleStats(
+        loc=raw_bot.mean(dim=1, keepdim=True),
+        scale=raw_bot.std(dim=1, keepdim=True) + 1e-6,
+    )
+    norm_bot = (raw_bot - stats.loc) / stats.scale
+    batch = WindowBatch(insample_y=norm_bot, scale=stats)
+
+    y_hier = model._hierarchy_history(batch)
+    expected_raw_agg = torch.einsum(
+        "ij,bjl->bil", torch.as_tensor(S[:n_agg]), raw_bot.permute(0, 2, 1)
+    )
+    expected_norm_agg = (expected_raw_agg - expected_raw_agg.mean(-1, keepdim=True)) / (
+        expected_raw_agg.std(-1, keepdim=True) + 1e-6
+    )
+    torch.testing.assert_close(y_hier[:, :n_agg, :], expected_norm_agg)
+    torch.testing.assert_close(y_hier[:, n_agg:, :], norm_bot.permute(0, 2, 1))
+    assert model(batch).mu.shape == (B, H, n_bottom)
+
+
+def test_futr_shared_to_encoder_routes_calendar_history(S: np.ndarray) -> None:
+    n_bottom = S.shape[1]
+    dims = ModelDims(
+        h=H,
+        input_size=L,
+        n_futr_features=4,
+        n_futr_shared=2,
+    )
+    model = CLOVER(
+        ModelConfig(temp_conv_channels=6, n_factors=3, futr_shared_to_encoder=True),
+        dims,
+        S,
+    )
+    futr = torch.randn(B, 4, L + H, n_bottom)
+    batch = _batch(n_bottom, futr_exog=futr)
+    params = model(batch)
+    assert params.mu.shape == (B, H, n_bottom)
+    (params.mu.sum() + params.sigma.sum() + params.F.sum()).backward()
+    missing = [n for n, p in model.named_parameters() if p.grad is None]
+    assert not missing, f"no gradient reached {missing}"
