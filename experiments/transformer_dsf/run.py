@@ -17,7 +17,16 @@ from pipeline.runner import forecast_windows, prepare
 from training.metrics import scrps_by_level
 from training.trainer import Trainer, seed_everything
 
-VARIANTS = ("t0", "t1", "t1a", "t2", "t3")
+VARIANTS = ("auto", "t0", "t1", "t1a", "t1_hybrid", "t2", "t3")
+
+# Best transformer variant + overrides per dataset when variant="auto".
+AUTO_DATASET_VARIANT: dict[str, str] = {
+    "wiki2": "t2",
+}
+
+DATASET_TRANSFORMER_OVERRIDES: dict[str, tuple[str, ...]] = {
+    "wiki2": ("train.weight_decay=1e-3",),
+}
 
 # Default transformer hidden dim when a dataset preset sets cross_series_hidden=0.
 DEFAULT_TRANSFORMER_HIDDEN: dict[str, int] = {
@@ -36,14 +45,24 @@ def resolve_run_config(
     if variant not in VARIANTS:
         raise ValueError(f"variant must be one of {VARIANTS}, got {variant!r}")
 
+    resolved_variant = (
+        AUTO_DATASET_VARIANT.get(dataset, "t1") if variant == "auto" else variant
+    )
     explicit_keys = {opt.partition("=")[0] for opt in overrides}
     extra: list[str] = []
-    if variant in ("t1", "t3") and "model.mixer" not in explicit_keys:
+    if resolved_variant in ("t1", "t3") and "model.mixer" not in explicit_keys:
         extra.append("model.mixer=hier_reconcile_transformer")
-    elif variant == "t1a" and "model.mixer" not in explicit_keys:
+    elif resolved_variant == "t1a" and "model.mixer" not in explicit_keys:
         extra.append("model.mixer=hier_self_transformer")
-    if variant in ("t2", "t3") and "model.encoder" not in explicit_keys:
+    elif resolved_variant == "t1_hybrid" and "model.mixer" not in explicit_keys:
+        extra.append("model.mixer=hybrid_hier_transformer")
+    if resolved_variant in ("t2", "t3") and "model.encoder" not in explicit_keys:
         extra.append("model.encoder=temporal_transformer")
+
+    if resolved_variant == "t2" and dataset in DATASET_TRANSFORMER_OVERRIDES:
+        for opt in DATASET_TRANSFORMER_OVERRIDES[dataset]:
+            if opt.partition("=")[0] not in explicit_keys:
+                extra.append(opt)
 
     config = resolve_dsf_config(
         dataset,
@@ -54,7 +73,7 @@ def resolve_run_config(
 
     # Ensure transformer mixers are active if the dataset preset had hidden=0.
     if (
-        variant in ("t1", "t1a", "t3")
+        resolved_variant in ("t1", "t1a", "t1_hybrid", "t3")
         and config.model.cross_series_hidden == 0
         and "model.cross_series_hidden" not in explicit_keys
     ):
