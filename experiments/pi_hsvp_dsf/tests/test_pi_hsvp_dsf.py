@@ -226,29 +226,74 @@ def test_nyc_crashes_sparse_count_preset_and_user_overrides() -> None:
     assert not custom.train.train_stratified
 
 
-@pytest.mark.parametrize("dataset", ["wiki2", "tourism_small", "tourism_large"])
+@pytest.mark.parametrize(
+    "dataset", ["labour", "wiki2", "tourism_small", "tourism_large"]
+)
 def test_snapshot_preset_and_user_overrides(dataset: str) -> None:
     cfg = resolve_run_config(dataset)
     base = load_config(dataset)
-    if dataset == "wiki2":
-        assert cfg.data == base.data
-        assert cfg.model == base.model
-        assert cfg.future_features == base.future_features
-    assert cfg.train.objective == "crps"
+    expected_objective = "energy" if dataset == "labour" else "crps"
+    assert cfg.train.objective == expected_objective
     assert cfg.train.snapshot_count == 4
     assert cfg.eval.num_samples * cfg.train.snapshot_count == base.eval.num_samples
 
+    custom_obj = "crps" if expected_objective == "energy" else "energy"
     custom = resolve_run_config(
         dataset,
-        overrides=["train.objective=energy", "train.snapshot_count=0"],
+        overrides=[f"train.objective={custom_obj}", "train.snapshot_count=0"],
     )
-    assert custom.train.objective == "energy"
+    assert custom.train.objective == custom_obj
     assert custom.train.snapshot_count == base.train.snapshot_count == 0
     assert custom.eval == base.eval
     short = resolve_run_config(dataset, overrides=["train.max_steps=2"])
     assert short.train.snapshot_count == 0
     custom_draws = resolve_run_config(dataset, overrides=["eval.num_samples=8"])
     assert custom_draws.eval.num_samples == 8
+
+
+def test_labour_preset_and_user_overrides() -> None:
+    base = load_config("labour")
+    cfg = resolve_run_config("labour")
+    assert cfg.data == base.data
+    assert cfg.model == replace(base.model, head="normalizing_flow")
+    assert cfg.future_features[:-1] == base.future_features
+    assert cfg.future_features[-1].type == "seasonal_naive_anchor"
+    assert cfg.future_features[-1].params["lags"] == [12, 24]
+    assert cfg.train == replace(
+        base.train, objective="energy", max_steps=1000, snapshot_count=4
+    )
+
+    overrides = [
+        "features.future=[{type: month_dummies}]",
+        "train.max_steps=2000",
+        "train.snapshot_count=0",
+    ]
+    previous = resolve_run_config("labour", overrides=overrides)
+    assert previous == replace(
+        base,
+        model=replace(base.model, head="normalizing_flow"),
+        train=replace(base.train, objective="energy"),
+    )
+
+
+def test_wiki2_preset_and_user_overrides() -> None:
+    base = load_config("wiki2")
+    cfg = resolve_run_config("wiki2")
+    assert cfg.data == base.data
+    assert cfg.model == replace(base.model, cross_series_hidden=64)
+    assert cfg.future_features[:-1] == base.future_features[:-1]
+    assert cfg.future_features[-1].type == "seasonal_naive_anchor"
+    assert cfg.future_features[-1].params["lags"] == [7, 14, 21, 28]
+    assert cfg.train == replace(base.train, train_stratified=True, snapshot_count=4)
+
+    overrides = [
+        f"model.cross_series_hidden={base.model.cross_series_hidden}",
+        "features.future=[{type: dayofweek_dummies}, "
+        "{type: seasonal_naive_anchor, lags: [7]}]",
+        "train.train_stratified=false",
+        "train.snapshot_count=0",
+    ]
+    assert resolve_run_config("wiki2", overrides=overrides) == base
 
 
 def test_tourism_small_training_overrides() -> None:
@@ -267,43 +312,23 @@ def test_tourism_small_training_overrides() -> None:
     assert resolve_run_config("tourism_small", overrides=overrides) == base
 
 
-def test_tourism_large_preset_and_previous_settings() -> None:
+def test_tourism_large_preset_and_user_overrides() -> None:
     base = load_config("tourism_large")
     cfg = resolve_run_config("tourism_large")
-    assert cfg.data == replace(base.data, input_size=24)
-    assert cfg.model == replace(
-        base.model, dilations=(1, 2, 3, 6), cross_series_hidden=16
-    )
-    assert cfg.future_features[:-1] == base.future_features[:-1]
-    assert cfg.future_features[-1].type == "seasonal_naive_anchor"
+    assert cfg.data == base.data
+    assert cfg.data.input_size == 24
+    assert cfg.model == replace(base.model, cross_series_hidden=50)
+    assert cfg.model.normalize_aggregates is True
+    assert cfg.model.futr_shared_to_encoder is True
+    assert cfg.future_features == base.future_features
     assert cfg.future_features[-1].params["lags"] == [12, 24]
-    assert cfg.train == replace(
-        base.train,
-        train_stratified=True,
-        snapshot_count=4,
-        window_sampler="recency",
-        sampler_mix=0.85,
-        sampler_beta=0.0,
-        recency_halflife=0.15,
-    )
+    assert cfg.train == replace(base.train, snapshot_count=4)
 
     overrides = [
-        "data.input_size=36",
-        "model.dilations=[1, 2, 3, 6, 12]",
-        "model.cross_series_hidden=50",
-        "features.future=[{type: month_dummies}, "
-        "{type: seasonal_naive_anchor, lags: [12]}]",
-        "train.train_stratified=false",
+        f"model.cross_series_hidden={base.model.cross_series_hidden}",
         "train.snapshot_count=0",
-        "train.window_sampler=uniform",
-        "train.sampler_mix=0.5",
-        "train.sampler_beta=1.0",
-        "train.recency_halflife=0.25",
     ]
-    previous = resolve_run_config(
-        "tourism_large", objective="energy", overrides=overrides
-    )
-    assert previous == replace(base, train=replace(base.train, objective="energy"))
+    assert resolve_run_config("tourism_large", overrides=overrides) == base
 
 
 def test_end_to_end_smoke_run() -> None:
