@@ -44,9 +44,14 @@ class CLOVER(nn.Module):
         self.n_hierarchy, self.n_bottom = S_t.shape
         self.n_agg = self.n_hierarchy - self.n_bottom
 
+        n_enc_futr = dims.n_futr_shared if config.futr_shared_to_encoder else 0
         self.encoder = ENCODERS.create(
             config.encoder,
-            in_channels=1 + (dims.n_hist_features if config.hist_to_encoder else 0),
+            in_channels=(
+                1
+                + (dims.n_hist_features if config.hist_to_encoder else 0)
+                + n_enc_futr
+            ),
             input_size=dims.input_size,
             channels=config.temp_conv_channels,
             dilations=config.dilations,
@@ -172,7 +177,7 @@ class CLOVER(nn.Module):
                 f"insample_y has {n_bottom} series but S expects {self.n_bottom}"
             )
 
-        y_hier = torch.einsum("ij,bjl->bil", self.S, batch.insample_y.permute(0, 2, 1))
+        y_hier = self._hierarchy_history(batch)
         h_enc = self.encoder(y_hier, self._hist_channels(batch, b))
         h_hist = (
             self.mixer(h_enc, batch.scale)
@@ -247,17 +252,48 @@ class CLOVER(nn.Module):
         trend = trend * self.trend_growth.view(1, -1, 1, 1)
         return torch.cat([trend, loadings[..., k:]], dim=-1)
 
-    def _hist_channels(self, batch: WindowBatch, b: int) -> Tensor | None:
-        """Lift bottom-level covariates to hierarchy rows, zero-padding the aggregates."""
+    def _hierarchy_history(self, batch: WindowBatch) -> Tensor:
+        """Build [B, Na+Nb, L] encoder input, standardizing aggregates if configured."""
         if (
-            self.dims.n_hist_features == 0
-            or batch.hist_exog is None
-            or not self.config.hist_to_encoder
+            self.config.normalize_aggregates
+            and batch.scale is not None
+            and self.n_agg > 0
         ):
+            raw_bot = batch.insample_y * batch.scale.scale + batch.scale.loc
+            raw_agg = torch.einsum(
+                "ij,bjl->bil", self.S[: self.n_agg], raw_bot.permute(0, 2, 1)
+            )
+            agg_loc = raw_agg.mean(dim=-1, keepdim=True)
+            agg_scale = raw_agg.std(dim=-1, keepdim=True) + EPS
+            norm_agg = (raw_agg - agg_loc) / agg_scale
+            return torch.cat([norm_agg, batch.insample_y.permute(0, 2, 1)], dim=1)
+        return torch.einsum("ij,bjl->bil", self.S, batch.insample_y.permute(0, 2, 1))
+
+    def _hist_channels(self, batch: WindowBatch, b: int) -> Tensor | None:
+        """Lift bottom-level and shared calendar covariates to hierarchy rows."""
+        parts: list[Tensor] = []
+        if (
+            self.dims.n_hist_features > 0
+            and batch.hist_exog is not None
+            and self.config.hist_to_encoder
+        ):
+            hx = batch.hist_exog.permute(0, 3, 1, 2)  # [B, Nb, X, L]
+            pad = hx.new_zeros(b, self.n_agg, hx.shape[2], hx.shape[3])
+            parts.append(torch.cat([pad, hx], dim=1))
+        if (
+            self.config.futr_shared_to_encoder
+            and self.dims.n_futr_shared > 0
+            and batch.futr_exog is not None
+        ):
+            l_in = batch.insample_y.shape[1]
+            n_cal = self.dims.n_futr_shared
+            cal_hist = batch.futr_exog[:, :n_cal, :l_in, 0]  # [B, C_cal, L]
+            parts.append(
+                cal_hist.unsqueeze(1).expand(b, self.n_hierarchy, n_cal, l_in)
+            )
+        if not parts:
             return None
-        hx = batch.hist_exog.permute(0, 3, 1, 2)  # [B, Nb, X, L]
-        pad = hx.new_zeros(b, self.n_agg, hx.shape[2], hx.shape[3])
-        return torch.cat([pad, hx], dim=1)
+        return parts[0] if len(parts) == 1 else torch.cat(parts, dim=2)
 
     def _futr_horizon(self, batch: WindowBatch) -> Tensor | None:
         """Last H steps of futr_exog as [B, Nb, H, F]."""

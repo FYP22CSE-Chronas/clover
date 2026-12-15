@@ -74,30 +74,45 @@ NYC_CRASHES_DEFAULT_OVERRIDES = (
     "train.train_stratified=true",
 )
 
-# Two full years supply the same month at both lags. Keep a uniform share
-# of training windows while favouring recent years in this monthly panel.
+# With standardized aggregate histories and historical month dummies reaching the
+# encoder, the full 50-unit cross-series mixer no longer suffers aggregate scale blow-up.
 TOURISM_LARGE_DEFAULT_OVERRIDES = (
-    "data.input_size=24",
-    "model.dilations=[1, 2, 3, 6]",
-    "model.cross_series_hidden=16",
+    "model.cross_series_hidden=50",
+)
+
+# Two annual lags give the monthly panel direct seasonal anchors while four
+# 250-step cosine snapshot cycles replace early stopping at step 150-450.
+LABOUR_DEFAULT_OVERRIDES = (
     "features.future=[{type: month_dummies}, "
     "{type: seasonal_naive_anchor, lags: [12, 24]}]",
+    "train.max_steps=1000",
+)
+
+# Four weekly lags and a narrower 64-unit cross-series mixer reduce parameters
+# 3x while stratified CRPS draws lower gradient variance across 150 articles.
+WIKI2_DEFAULT_OVERRIDES = (
+    "model.cross_series_hidden=64",
+    "features.future=[{type: dayofweek_dummies}, "
+    "{type: seasonal_naive_anchor, lags: [7, 14, 21, 28]}]",
     "train.train_stratified=true",
-    "train.window_sampler=recency",
-    "train.sampler_mix=0.85",
-    "train.sampler_beta=0.0",
-    "train.recency_halflife=0.15",
 )
 
 DATASET_DEFAULT_OVERRIDES = {
     "aus_retail": AUS_RETAIL_DEFAULT_OVERRIDES,
+    "labour": LABOUR_DEFAULT_OVERRIDES,
     "nyc_crashes": NYC_CRASHES_DEFAULT_OVERRIDES,
     "traffic": TRAFFIC_DEFAULT_OVERRIDES,
     "tourism_small": ("model.cross_series_hidden=0", "train.train_stratified=true"),
     "tourism_large": TOURISM_LARGE_DEFAULT_OVERRIDES,
+    "wiki2": WIKI2_DEFAULT_OVERRIDES,
 }
 
-DEFAULT_SNAPSHOT_COUNTS = {"wiki2": 4, "tourism_small": 4, "tourism_large": 4}
+DEFAULT_SNAPSHOT_COUNTS = {
+    "labour": 4,
+    "wiki2": 4,
+    "tourism_small": 4,
+    "tourism_large": 4,
+}
 
 
 def default_objective(dataset: str) -> str:
@@ -161,6 +176,7 @@ def build_model(
         n_stat_features=features.n_static,
         n_futr_features=features.n_future,
         n_hist_features=features.n_hist,
+        n_futr_shared=features.n_future_shared,
     )
     return PiHSVPDSFClover(
         config.model,

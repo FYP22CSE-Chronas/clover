@@ -69,6 +69,7 @@ def build_model(
         n_stat_features=features.n_static,
         n_futr_features=features.n_future,
         n_hist_features=features.n_hist,
+        n_futr_shared=features.n_future_shared,
     )
     return CLOVER(config.model, dims, dataset.S, coint_beta=features.coint_beta)
 
