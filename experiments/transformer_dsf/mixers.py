@@ -186,6 +186,8 @@ class HierReconcileTransformerMixer(nn.Module):
         dropout: float = 0.1,
         scale_features: bool = True,
         reconcile: bool = True,
+        use_node_embed: bool = False,
+        reconcile_agg_only: bool = True,
     ) -> None:
         super().__init__()
         S_t = torch.as_tensor(S, dtype=torch.float32)
@@ -195,11 +197,14 @@ class HierReconcileTransformerMixer(nn.Module):
             )
         self.n_hierarchy = n_hierarchy
         self.n_bottom = n_bottom
+        self.n_agg = n_hierarchy - n_bottom
         self.channels = channels
         self.out_channels = channels
         self.enabled = hidden_size > 0
         self.scale_features = scale_features
         self.reconcile = reconcile
+        self.use_node_embed = use_node_embed
+        self.reconcile_agg_only = reconcile_agg_only and self.n_agg > 0
 
         if not self.enabled:
             return
@@ -215,9 +220,12 @@ class HierReconcileTransformerMixer(nn.Module):
         self.register_buffer("rel_ids", rel_ids, persistent=False)
 
         self.in_proj = nn.Linear(channels, d_model)
-        self.node_embed = nn.Embedding(n_hierarchy, d_model)
+        if use_node_embed:
+            self.node_embed = nn.Embedding(n_hierarchy, d_model)
+            nn.init.normal_(self.node_embed.weight, std=0.02)
+        else:
+            self.node_embed = None
         self.level_embed = nn.Embedding(MAX_DEPTH_BUCKETS, d_model)
-        nn.init.normal_(self.node_embed.weight, std=0.02)
         nn.init.normal_(self.level_embed.weight, std=0.02)
 
         self.mag_proj = (
@@ -267,12 +275,10 @@ class HierReconcileTransformerMixer(nn.Module):
         if not self.enabled:
             return residual
 
-        node_idx = torch.arange(self.n_hierarchy, device=h.device)
-        x = (
-            self.in_proj(h)
-            + self.node_embed(node_idx).unsqueeze(0)
-            + self.level_embed(self.node_depth).unsqueeze(0)
-        )
+        x = self.in_proj(h) + self.level_embed(self.node_depth).unsqueeze(0)
+        if self.node_embed is not None:
+            node_idx = torch.arange(self.n_hierarchy, device=h.device)
+            x = x + self.node_embed(node_idx).unsqueeze(0)
         if self.mag_proj is not None:
             x = x + self.mag_proj(self._magnitude_features(h, stats))
 
@@ -282,12 +288,15 @@ class HierReconcileTransformerMixer(nn.Module):
 
         x_bot = x[:, -self.n_bottom :, :]
         if self.dec_layers is not None and self.dec_rel_bias is not None:
-            dec_bias = (
-                self.dec_rel_bias(self.rel_ids[-self.n_bottom :, :])
-                .permute(2, 0, 1)
-            )  # [H, Nb, N]
+            if self.reconcile_agg_only:
+                kv = x[:, : self.n_agg, :]
+                rel_slice = self.rel_ids[-self.n_bottom :, : self.n_agg]
+            else:
+                kv = x
+                rel_slice = self.rel_ids[-self.n_bottom :, :]
+            dec_bias = self.dec_rel_bias(rel_slice).permute(2, 0, 1)
             for layer in self.dec_layers:
-                x_bot = layer(x_bot, x, dec_bias)
+                x_bot = layer(x_bot, kv, dec_bias)
 
         return residual + self.out_proj(self.out_norm(x_bot))
 
