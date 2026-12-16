@@ -321,6 +321,7 @@ def sample_copula_spline_factor_model(
     num_samples: int,
     generator: torch.Generator | None = None,
     tail_bound: float = 4.0,
+    stratified: bool = False,
 ) -> Tensor:
     """Draw `mu + sigma * t`, `t` a learned-marginal transform of a Gaussian-copula draw.
 
@@ -333,7 +334,8 @@ def sample_copula_spline_factor_model(
     structure induces -- the defining property of a copula construction.
     Reparameterized through `z`/`eps` exactly like `sample_factor_model`, so
     `generator` reproduces draws and gradients reach every spline and factor
-    parameter.
+    parameter. `stratified` uses the same Latin hypercube Gaussian coordinates
+    as `sample_factor_model`, before constructing and warping the correlated draw.
     """
     mu, sigma, loadings = params.mu, params.sigma, params.F
     widths, heights, derivatives = params.spline_w, params.spline_h, params.spline_d
@@ -361,8 +363,8 @@ def sample_copula_spline_factor_model(
     n_factors = loadings.shape[-1]
     kw = {"device": mu.device, "dtype": mu.dtype, "generator": generator}
 
-    z = torch.randn(*lead, n_bottom, num_samples, **kw)
-    eps = torch.randn(*lead, n_factors, num_samples, **kw)
+    z = standard_normal(*lead, n_bottom, num_samples, stratified=stratified, **kw)
+    eps = standard_normal(*lead, n_factors, num_samples, stratified=stratified, **kw)
     factor_term = torch.einsum("...bk,...kn->...bn", loadings, eps)
     g = z + factor_term
     g_std = (1.0 + (loadings**2).sum(-1)).sqrt().unsqueeze(-1)
@@ -576,7 +578,7 @@ def sample_coherent(
     `CopulaSplineParams` draws Gaussian-copula spline-marginal samples,
     `CopulaFlowParams` draws Gaussian-copula spline-then-flow samples, `GMMParams`
     draws Gaussian-mixture samples. `stratified` (Latin hypercube noise, see
-    `standard_normal`) is supported for `FactorParams` and `FlowParams` only.
+    `standard_normal`) is supported for the Gaussian, DSF and copula-spline samplers.
     """
     # Subclasses first: CopulaDSFParams is a FlowParams, IdioSplineParams a
     # CopulaSplineParams, and each needs its own sampler.
@@ -599,7 +601,11 @@ def sample_coherent(
     else:
         sampler = sample_factor_model
     if stratified:
-        if sampler not in (sample_factor_model, sample_flow_factor_model):
+        if sampler not in (
+            sample_factor_model,
+            sample_flow_factor_model,
+            sample_copula_spline_factor_model,
+        ):
             raise ValueError(
                 f"stratified sampling is not supported for {type(params).__name__}"
             )
