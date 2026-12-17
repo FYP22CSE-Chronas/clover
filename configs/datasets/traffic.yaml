@@ -21,7 +21,6 @@ features:
     - {type: seasonal_naive_anchor, lags: [1, 7]}
 
 model:
-  head: normalizing_flow
   temp_conv_channels: 10
   dilations: [1, 7, 14, 28]
   cross_series_hidden: 200

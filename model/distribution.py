@@ -321,6 +321,7 @@ def sample_copula_spline_factor_model(
     num_samples: int,
     generator: torch.Generator | None = None,
     tail_bound: float = 4.0,
+    stratified: bool = False,
 ) -> Tensor:
     """Draw `mu + sigma * t`, `t` a learned-marginal transform of a Gaussian-copula draw.
 
@@ -361,8 +362,8 @@ def sample_copula_spline_factor_model(
     n_factors = loadings.shape[-1]
     kw = {"device": mu.device, "dtype": mu.dtype, "generator": generator}
 
-    z = torch.randn(*lead, n_bottom, num_samples, **kw)
-    eps = torch.randn(*lead, n_factors, num_samples, **kw)
+    z = standard_normal(*lead, n_bottom, num_samples, stratified=stratified, **kw)
+    eps = standard_normal(*lead, n_factors, num_samples, stratified=stratified, **kw)
     factor_term = torch.einsum("...bk,...kn->...bn", loadings, eps)
     g = z + factor_term
     g_std = (1.0 + (loadings**2).sum(-1)).sqrt().unsqueeze(-1)
@@ -483,8 +484,8 @@ def sample_copula_flow_factor_model(
     n_factors = loadings.shape[-1]
     kw = {"device": mu.device, "dtype": mu.dtype, "generator": generator}
 
-    z = torch.randn(*lead, n_bottom, num_samples, **kw)
-    eps = torch.randn(*lead, n_factors, num_samples, **kw)
+    z = standard_normal(*lead, n_bottom, num_samples, stratified=stratified, **kw)
+    eps = standard_normal(*lead, n_factors, num_samples, stratified=stratified, **kw)
     factor_term = torch.einsum("...bk,...kn->...bn", loadings, eps)
     g = z + factor_term
     g_std = (1.0 + (loadings**2).sum(-1)).sqrt().unsqueeze(-1)
@@ -536,8 +537,8 @@ def sample_gmm_factor_model(
     mu_sample = (weights * mu.unsqueeze(-2)).sum(-1)
     sigma_sample = (weights * sigma.unsqueeze(-2)).sum(-1)
 
-    z = torch.randn(*lead, n_bottom, num_samples, **kw)
-    eps = torch.randn(*lead, n_factors, num_samples, **kw)
+    z = standard_normal(*lead, n_bottom, num_samples, stratified=stratified, **kw)
+    eps = standard_normal(*lead, n_factors, num_samples, stratified=stratified, **kw)
     factor_term = torch.einsum("...bk,...kn->...bn", loadings, eps)
     return mu_sample + sigma_sample * z + factor_term
 
@@ -599,7 +600,11 @@ def sample_coherent(
     else:
         sampler = sample_factor_model
     if stratified:
-        if sampler not in (sample_factor_model, sample_flow_factor_model):
+        if sampler not in (
+            sample_factor_model,
+            sample_flow_factor_model,
+            sample_copula_spline_factor_model,
+        ):
             raise ValueError(
                 f"stratified sampling is not supported for {type(params).__name__}"
             )
