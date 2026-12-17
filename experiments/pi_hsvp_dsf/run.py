@@ -122,12 +122,20 @@ def default_objective(dataset: str) -> str:
 
 def resolve_run_config(
     dataset: str,
-    objective: str = "auto",
+    objective: str = "crps",
     n_flow_components: int | None = None,
     overrides: Sequence[str] = (),
+    use_presets: bool = False,
 ) -> RunConfig:
-    """Load `dataset` config with DSF head and resolved training objective."""
-    defaults = DATASET_DEFAULT_OVERRIDES.get(dataset, ())
+    """Load `dataset` config with DSF head and resolved training objective.
+
+    By default (`use_presets=False`, `objective='crps'`), this keeps the exact
+    dataset config, features, loss, and single-checkpoint evaluation of baseline
+    CLOVER so comparisons against Gaussian CLOVER, DSF, and copula spline are
+    strictly apples-to-apples. Pass `use_presets=True` (and `objective='auto'`)
+    to opt into the legacy per-dataset tuned presets and snapshot pooling.
+    """
+    defaults = DATASET_DEFAULT_OVERRIDES.get(dataset, ()) if use_presets else ()
     opts = [*defaults, *overrides]
     if not any(o.startswith("model.head=") for o in opts):
         opts.insert(0, "model.head=normalizing_flow")
@@ -147,6 +155,8 @@ def resolve_run_config(
             f"objective must be 'auto', 'energy' or 'crps', got {objective!r}"
         )
     config = load_config(dataset, overrides=opts)
+    if not use_presets:
+        return config
     snapshots = DEFAULT_SNAPSHOT_COUNTS.get(dataset)
     if snapshots is None or config.train.max_steps < snapshots:
         return config

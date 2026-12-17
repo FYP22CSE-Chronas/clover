@@ -26,8 +26,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--objective",
         choices=["auto", "energy", "crps"],
-        default="auto",
-        help="'auto' uses the Pi-HSVP-DSF objective configured for the dataset",
+        default="crps",
+        help="training loss (default 'crps' to match baseline CLOVER; 'auto' uses legacy presets)",
+    )
+    parser.add_argument(
+        "--use-presets",
+        action="store_true",
+        help="opt into legacy per-dataset feature/hyperparameter overrides and snapshot pooling",
     )
     parser.add_argument("--rank", type=int, default=2, help="rank of Pi = -L L^T")
     parser.add_argument(
@@ -37,7 +42,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="number of DSF sigmoid units (defaults to ModelConfig.n_flow_components=8)",
     )
     parser.add_argument("--device", default="cpu")
-    parser.add_argument("--threads", type=int, default=0)
+    parser.add_argument("--threads", type=int, default=1)
     parser.add_argument("--out", default="results/pi_hsvp_dsf")
     parser.add_argument("--checkpoint-dir", default=None)
     parser.add_argument(
@@ -67,6 +72,7 @@ def main(argv: list[str] | None = None) -> int:
         objective=args.objective,
         n_flow_components=args.n_flow_components,
         overrides=args.overrides,
+        use_presets=args.use_presets,
     )
     ec_config = ECConfig.pi_hs_vp(rank=args.rank)
 

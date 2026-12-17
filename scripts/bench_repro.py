@@ -83,7 +83,7 @@ def _run_one(job: tuple[str, int, str, str, list[str], int | None, float | None]
             ec = dc_replace(ec, rank=ec_rank)
         if ec_gate is not None:
             ec = dc_replace(ec, gate_init=ec_gate)
-        config = resolve_run_config(dataset, objective="auto", overrides=overrides)
+        config = resolve_run_config(dataset, overrides=overrides)
         result = run_pi(config, ec_config=ec, seed=seed, device="cpu", verbose=False)
     else:
         from config import load_config

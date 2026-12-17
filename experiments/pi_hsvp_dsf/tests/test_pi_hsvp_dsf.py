@@ -135,6 +135,20 @@ def test_gradients_reach_every_parameter_and_samples_are_coherent(objective: str
     assert model.factor_refiner.alphas.grad.abs().sum() > 0
 
 
+@pytest.mark.parametrize(
+    "dataset",
+    ["labour", "prison", "tourism_small", "wiki2", "traffic", "tourism_large", "police"],
+)
+def test_default_resolve_run_config_matches_baseline_fairly(dataset: str) -> None:
+    """Default Pi-HSVP-DSF config changes only the head to normalizing_flow."""
+    base = load_config(dataset)
+    cfg = resolve_run_config(dataset)
+    assert base.model.head == "factor_model"
+    assert cfg == replace(base, model=replace(base.model, head="normalizing_flow"))
+    assert cfg.train.objective == "crps"
+    assert cfg.train.snapshot_count == 0
+
+
 def test_resolve_run_config_objectives() -> None:
     cfg_energy = resolve_run_config("sim_groups", objective="auto")
     assert cfg_energy.model.head == "normalizing_flow"
@@ -150,7 +164,7 @@ def test_resolve_run_config_objectives() -> None:
 
 
 def test_traffic_preset_and_user_overrides() -> None:
-    cfg = resolve_run_config("traffic")
+    cfg = resolve_run_config("traffic", objective="auto", use_presets=True)
     assert cfg.train.objective == "crps"
     assert cfg.train.learning_rate == 0.002
     assert cfg.data.input_size == 28
@@ -166,6 +180,7 @@ def test_traffic_preset_and_user_overrides() -> None:
         "traffic",
         objective="energy",
         overrides=["train.learning_rate=0.001", "features.future=[]"],
+        use_presets=True,
     )
     assert custom.train.objective == "energy"
     assert custom.train.learning_rate == 0.001
@@ -173,8 +188,10 @@ def test_traffic_preset_and_user_overrides() -> None:
 
 
 def test_traffic_weekday_preset() -> None:
-    default = resolve_run_config("traffic")
-    cfg = resolve_run_config("traffic", overrides=TRAFFIC_WEEKDAY_OVERRIDES)
+    default = resolve_run_config("traffic", objective="auto", use_presets=True)
+    cfg = resolve_run_config(
+        "traffic", objective="auto", overrides=TRAFFIC_WEEKDAY_OVERRIDES, use_presets=True
+    )
     assert cfg.data == replace(default.data, input_size=14)
     assert cfg.model == replace(default.model, dilations=(1, 7), cross_series_hidden=0)
     assert cfg.train == default.train
@@ -191,7 +208,7 @@ def test_traffic_weekday_preset() -> None:
 
 def test_aus_retail_seasonal_preset_and_user_overrides() -> None:
     base = load_config("aus_retail")
-    cfg = resolve_run_config("aus_retail")
+    cfg = resolve_run_config("aus_retail", objective="auto", use_presets=True)
 
     assert cfg.train.objective == "crps"
     assert cfg.train.train_stratified
@@ -203,7 +220,9 @@ def test_aus_retail_seasonal_preset_and_user_overrides() -> None:
 
     custom = resolve_run_config(
         "aus_retail",
+        objective="auto",
         overrides=["features.future=[]", "train.train_stratified=false"],
+        use_presets=True,
     )
     assert custom.future_features == base.future_features == ()
     assert not custom.train.train_stratified
@@ -211,7 +230,7 @@ def test_aus_retail_seasonal_preset_and_user_overrides() -> None:
 
 def test_nyc_crashes_sparse_count_preset_and_user_overrides() -> None:
     base = load_config("nyc_crashes")
-    cfg = resolve_run_config("nyc_crashes")
+    cfg = resolve_run_config("nyc_crashes", objective="auto", use_presets=True)
 
     assert cfg.train.objective == "crps"
     assert cfg.train.scaler == "mean_floor"
@@ -220,7 +239,9 @@ def test_nyc_crashes_sparse_count_preset_and_user_overrides() -> None:
 
     custom = resolve_run_config(
         "nyc_crashes",
+        objective="auto",
         overrides=["train.scaler=standard", "train.train_stratified=false"],
+        use_presets=True,
     )
     assert custom.train.scaler == base.train.scaler == "standard"
     assert not custom.train.train_stratified
@@ -230,7 +251,7 @@ def test_nyc_crashes_sparse_count_preset_and_user_overrides() -> None:
     "dataset", ["labour", "wiki2", "tourism_small", "tourism_large"]
 )
 def test_snapshot_preset_and_user_overrides(dataset: str) -> None:
-    cfg = resolve_run_config(dataset)
+    cfg = resolve_run_config(dataset, objective="auto", use_presets=True)
     base = load_config(dataset)
     expected_objective = "energy" if dataset == "labour" else "crps"
     assert cfg.train.objective == expected_objective
@@ -240,20 +261,26 @@ def test_snapshot_preset_and_user_overrides(dataset: str) -> None:
     custom_obj = "crps" if expected_objective == "energy" else "energy"
     custom = resolve_run_config(
         dataset,
+        objective="auto",
         overrides=[f"train.objective={custom_obj}", "train.snapshot_count=0"],
+        use_presets=True,
     )
     assert custom.train.objective == custom_obj
     assert custom.train.snapshot_count == base.train.snapshot_count == 0
     assert custom.eval == base.eval
-    short = resolve_run_config(dataset, overrides=["train.max_steps=2"])
+    short = resolve_run_config(
+        dataset, objective="auto", overrides=["train.max_steps=2"], use_presets=True
+    )
     assert short.train.snapshot_count == 0
-    custom_draws = resolve_run_config(dataset, overrides=["eval.num_samples=8"])
+    custom_draws = resolve_run_config(
+        dataset, objective="auto", overrides=["eval.num_samples=8"], use_presets=True
+    )
     assert custom_draws.eval.num_samples == 8
 
 
 def test_labour_preset_and_user_overrides() -> None:
     base = load_config("labour")
-    cfg = resolve_run_config("labour")
+    cfg = resolve_run_config("labour", objective="auto", use_presets=True)
     assert cfg.data == base.data
     assert cfg.model == replace(base.model, head="normalizing_flow")
     assert cfg.future_features[:-1] == base.future_features
@@ -268,7 +295,9 @@ def test_labour_preset_and_user_overrides() -> None:
         "train.max_steps=2000",
         "train.snapshot_count=0",
     ]
-    previous = resolve_run_config("labour", overrides=overrides)
+    previous = resolve_run_config(
+        "labour", objective="auto", overrides=overrides, use_presets=True
+    )
     assert previous == replace(
         base,
         model=replace(base.model, head="normalizing_flow"),
@@ -278,9 +307,11 @@ def test_labour_preset_and_user_overrides() -> None:
 
 def test_wiki2_preset_and_user_overrides() -> None:
     base = load_config("wiki2")
-    cfg = resolve_run_config("wiki2")
+    cfg = resolve_run_config("wiki2", objective="auto", use_presets=True)
     assert cfg.data == base.data
-    assert cfg.model == replace(base.model, cross_series_hidden=64)
+    assert cfg.model == replace(
+        base.model, head="normalizing_flow", cross_series_hidden=64
+    )
     assert cfg.future_features[:-1] == base.future_features[:-1]
     assert cfg.future_features[-1].type == "seasonal_naive_anchor"
     assert cfg.future_features[-1].params["lags"] == [7, 14, 21, 28]
@@ -293,14 +324,18 @@ def test_wiki2_preset_and_user_overrides() -> None:
         "train.train_stratified=false",
         "train.snapshot_count=0",
     ]
-    assert resolve_run_config("wiki2", overrides=overrides) == base
+    assert resolve_run_config(
+        "wiki2", objective="auto", overrides=overrides, use_presets=True
+    ) == replace(base, model=replace(base.model, head="normalizing_flow"))
 
 
 def test_tourism_small_training_overrides() -> None:
     base = load_config("tourism_small")
-    cfg = resolve_run_config("tourism_small")
+    cfg = resolve_run_config("tourism_small", objective="auto", use_presets=True)
     assert cfg.data == base.data
-    assert cfg.model == replace(base.model, cross_series_hidden=0)
+    assert cfg.model == replace(
+        base.model, head="normalizing_flow", cross_series_hidden=0
+    )
     assert cfg.future_features == base.future_features
     assert cfg.train.train_stratified
 
@@ -309,15 +344,19 @@ def test_tourism_small_training_overrides() -> None:
         "train.train_stratified=false",
         "train.snapshot_count=0",
     ]
-    assert resolve_run_config("tourism_small", overrides=overrides) == base
+    assert resolve_run_config(
+        "tourism_small", objective="auto", overrides=overrides, use_presets=True
+    ) == replace(base, model=replace(base.model, head="normalizing_flow"))
 
 
 def test_tourism_large_preset_and_user_overrides() -> None:
     base = load_config("tourism_large")
-    cfg = resolve_run_config("tourism_large")
+    cfg = resolve_run_config("tourism_large", objective="auto", use_presets=True)
     assert cfg.data == base.data
     assert cfg.data.input_size == 24
-    assert cfg.model == replace(base.model, cross_series_hidden=50)
+    assert cfg.model == replace(
+        base.model, head="normalizing_flow", cross_series_hidden=50
+    )
     assert cfg.model.normalize_aggregates is True
     assert cfg.model.futr_shared_to_encoder is True
     assert cfg.future_features == base.future_features
@@ -328,7 +367,9 @@ def test_tourism_large_preset_and_user_overrides() -> None:
         f"model.cross_series_hidden={base.model.cross_series_hidden}",
         "train.snapshot_count=0",
     ]
-    assert resolve_run_config("tourism_large", overrides=overrides) == base
+    assert resolve_run_config(
+        "tourism_large", objective="auto", overrides=overrides, use_presets=True
+    ) == replace(base, model=replace(base.model, head="normalizing_flow"))
 
 
 def test_end_to_end_smoke_run() -> None:
