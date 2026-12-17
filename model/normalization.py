@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import replace
-import os
 from typing import Protocol
 
 import torch
@@ -45,7 +44,7 @@ def standard_scaler(insample: Tensor) -> ScaleStats:
     """Mean and standard deviation over the insample time axis."""
     return ScaleStats(
         loc=insample.mean(dim=1, keepdim=True),
-        scale=insample.std(dim=1, keepdim=True, unbiased=os.environ.get("CLOVER_POP_STD") != "1") + EPS,
+        scale=insample.std(dim=1, keepdim=True) + EPS,
     )
 
 
@@ -59,10 +58,9 @@ def seasonal_standard_scaler(insample: Tensor) -> ScaleStats:
     lower-variance dispersion estimate.
     """
     tail = insample[:, -12:, :] if insample.shape[1] >= 12 else insample
-    unbiased = os.environ.get("CLOVER_POP_STD") != "1"
     return ScaleStats(
         loc=tail.mean(dim=1, keepdim=True),
-        scale=insample.std(dim=1, keepdim=True, unbiased=unbiased) + EPS,
+        scale=insample.std(dim=1, keepdim=True) + EPS,
     )
 
 

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-import os
 
 import torch.nn as nn
 from torch import Tensor
@@ -15,12 +14,10 @@ class MLPBlock(nn.Module):
         in_dim: int,
         out_dim: int,
         hidden_size: int | None = None,
-        n_hidden_layers: int | None = None,
+        n_hidden_layers: int = 1,
         activation: type[nn.Module] = nn.ReLU,
     ) -> None:
         super().__init__()
-        if n_hidden_layers is None:
-            n_hidden_layers = int(os.environ.get("CLOVER_MLP_LAYERS", "1"))
         hidden = hidden_size if hidden_size is not None else out_dim
         layers: list[nn.Module] = []
         prev = in_dim

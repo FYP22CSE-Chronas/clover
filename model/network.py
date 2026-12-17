@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import inspect
-import os
 from dataclasses import replace
 
 import numpy as np
@@ -160,10 +159,6 @@ class CLOVER(nn.Module):
         else:
             self.coint_beta = None
             self.trend_growth = None
-        if os.environ.get("CLOVER_XAVIER") == "1":
-            for m in self.modules():
-                if isinstance(m, (nn.Linear, nn.Conv1d)):
-                    nn.init.xavier_uniform_(m.weight)
 
     @property
     def h(self) -> int:

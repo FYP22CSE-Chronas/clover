@@ -40,10 +40,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--threads",
         type=int,
-        default=0,
-        help="torch intra-op threads; 0 leaves the default. The panel datasets run "
-        "fastest well below the core count -- the model is small enough that thread "
-        "overhead dominates.",
+        default=1,
+        help="torch intra-op threads; default 1 for bit-reproducible runs (0 leaves PyTorch default).",
     )
     return parser
 
